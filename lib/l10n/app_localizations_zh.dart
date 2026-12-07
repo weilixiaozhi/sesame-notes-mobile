@@ -5537,6 +5537,99 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get memoImageSaveFailed => '保存图片失败，请稍后重试';
+
+  @override
+  String get memoFormatPanelTitle => '格式';
+
+  @override
+  String get memoFormatParagraph => '正文';
+
+  @override
+  String get memoFormatLists => '列表';
+
+  @override
+  String get memoOrderedList => '有序列表';
+
+  @override
+  String get memoBulletList => '无序列表';
+
+  @override
+  String get memoCheckList => '待办列表';
+
+  @override
+  String get memoFormatAlign => '对齐';
+
+  @override
+  String get memoFormatColor => '文字颜色';
+
+  @override
+  String get memoFormatHighlight => '高亮';
+
+  @override
+  String get memoFormatSize => '字号';
+
+  @override
+  String get memoFormatSizeDefault => '默认';
+
+  @override
+  String get memoFormatClear => '清除格式';
+
+  @override
+  String get memoFormatLink => '链接';
+
+  @override
+  String get memoLinkTitle => '链接地址';
+
+  @override
+  String get memoLinkHint => 'https://example.com';
+
+  @override
+  String get memoLinkInvalid => '仅支持以 http:// 或 https:// 开头、不超过 2048 个字符的链接';
+
+  @override
+  String get memoLinkRemove => '移除链接';
+
+  @override
+  String get memoBold => '加粗';
+
+  @override
+  String get memoItalic => '斜体';
+
+  @override
+  String get memoUnderline => '下划线';
+
+  @override
+  String get memoStrikethrough => '删除线';
+
+  @override
+  String get memoInlineCode => '行内代码';
+
+  @override
+  String get memoQuote => '引用';
+
+  @override
+  String get memoCodeBlock => '代码块';
+
+  @override
+  String get memoAlignLeft => '左对齐';
+
+  @override
+  String get memoAlignCenter => '居中';
+
+  @override
+  String get memoAlignRight => '右对齐';
+
+  @override
+  String get memoAlignJustify => '两端对齐';
+
+  @override
+  String get memoSearch => '查找';
+
+  @override
+  String get memoDefaultColor => '默认颜色';
+
+  @override
+  String get memoDefaultHighlight => '无高亮';
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).
@@ -11070,4 +11163,97 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get memoImageSaveFailed => '儲存圖片失敗，請稍後再試';
+
+  @override
+  String get memoFormatPanelTitle => '格式';
+
+  @override
+  String get memoFormatParagraph => '正文';
+
+  @override
+  String get memoFormatLists => '清單';
+
+  @override
+  String get memoOrderedList => '編號清單';
+
+  @override
+  String get memoBulletList => '項目符號清單';
+
+  @override
+  String get memoCheckList => '待辦清單';
+
+  @override
+  String get memoFormatAlign => '對齊';
+
+  @override
+  String get memoFormatColor => '文字顏色';
+
+  @override
+  String get memoFormatHighlight => '螢光標記';
+
+  @override
+  String get memoFormatSize => '字級';
+
+  @override
+  String get memoFormatSizeDefault => '預設';
+
+  @override
+  String get memoFormatClear => '清除格式';
+
+  @override
+  String get memoFormatLink => '連結';
+
+  @override
+  String get memoLinkTitle => '連結位址';
+
+  @override
+  String get memoLinkHint => 'https://example.com';
+
+  @override
+  String get memoLinkInvalid => '僅支援以 http:// 或 https:// 開頭、不超過 2048 個字元的連結';
+
+  @override
+  String get memoLinkRemove => '移除連結';
+
+  @override
+  String get memoBold => '粗體';
+
+  @override
+  String get memoItalic => '斜體';
+
+  @override
+  String get memoUnderline => '底線';
+
+  @override
+  String get memoStrikethrough => '刪除線';
+
+  @override
+  String get memoInlineCode => '行內程式碼';
+
+  @override
+  String get memoQuote => '引用';
+
+  @override
+  String get memoCodeBlock => '程式碼區塊';
+
+  @override
+  String get memoAlignLeft => '靠左對齊';
+
+  @override
+  String get memoAlignCenter => '置中';
+
+  @override
+  String get memoAlignRight => '靠右對齊';
+
+  @override
+  String get memoAlignJustify => '兩端對齊';
+
+  @override
+  String get memoSearch => '尋找';
+
+  @override
+  String get memoDefaultColor => '預設顏色';
+
+  @override
+  String get memoDefaultHighlight => '無螢光標記';
 }

@@ -14,4 +14,16 @@ abstract final class MemoDocumentStyle {
   static const listHanging = 12.0;
   static const boldStroke = 0.2;
   static const textColor = '000000';
+  // 代码块在 Word 中使用系统等宽字体，PDF/PNG 使用通用等宽族。
+  static const codeFontFamily = 'Consolas';
+  static const codeFontFamilyFlutter = 'monospace';
+  // 行内代码与代码块共用浅灰底色，引用使用左侧竖线表达。
+  static const codeBackground = 'F2F2F2';
+  static const quoteBorder = 'CCCCCC';
+  static const linkColor = '1A73E8';
+  static const quoteIndent = 18.0;
+  static const quoteBarWidth = 3.0;
+  // Quill 字号以 CSS 像素表示，PDF 按 96 DPI 换算为 point。
+  static const pixelToPoint = 0.75;
+  static const inlineCodeScale = 0.95;
 }

@@ -5700,4 +5700,98 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get memoImageSaveFailed => 'Could not save the image, try again';
+
+  @override
+  String get memoFormatPanelTitle => 'Format';
+
+  @override
+  String get memoFormatParagraph => 'Body';
+
+  @override
+  String get memoFormatLists => 'Lists';
+
+  @override
+  String get memoOrderedList => 'Numbered list';
+
+  @override
+  String get memoBulletList => 'Bulleted list';
+
+  @override
+  String get memoCheckList => 'Checklist';
+
+  @override
+  String get memoFormatAlign => 'Alignment';
+
+  @override
+  String get memoFormatColor => 'Text color';
+
+  @override
+  String get memoFormatHighlight => 'Highlight';
+
+  @override
+  String get memoFormatSize => 'Font size';
+
+  @override
+  String get memoFormatSizeDefault => 'Default';
+
+  @override
+  String get memoFormatClear => 'Clear formatting';
+
+  @override
+  String get memoFormatLink => 'Link';
+
+  @override
+  String get memoLinkTitle => 'Link address';
+
+  @override
+  String get memoLinkHint => 'https://example.com';
+
+  @override
+  String get memoLinkInvalid =>
+      'Only http:// or https:// links up to 2048 characters are supported';
+
+  @override
+  String get memoLinkRemove => 'Remove link';
+
+  @override
+  String get memoBold => 'Bold';
+
+  @override
+  String get memoItalic => 'Italic';
+
+  @override
+  String get memoUnderline => 'Underline';
+
+  @override
+  String get memoStrikethrough => 'Strikethrough';
+
+  @override
+  String get memoInlineCode => 'Inline code';
+
+  @override
+  String get memoQuote => 'Quote';
+
+  @override
+  String get memoCodeBlock => 'Code block';
+
+  @override
+  String get memoAlignLeft => 'Align left';
+
+  @override
+  String get memoAlignCenter => 'Center';
+
+  @override
+  String get memoAlignRight => 'Align right';
+
+  @override
+  String get memoAlignJustify => 'Justify';
+
+  @override
+  String get memoSearch => 'Find';
+
+  @override
+  String get memoDefaultColor => 'Default color';
+
+  @override
+  String get memoDefaultHighlight => 'No highlight';
 }

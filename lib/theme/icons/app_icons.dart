@@ -144,10 +144,24 @@ abstract final class AppIcons {
   static const undo = LucideIcons.undo;
   static const redo = LucideIcons.redo;
   static const bold = LucideIcons.bold;
+  static const italic = LucideIcons.italic;
+  static const underline = LucideIcons.underline;
+  static const strikethrough = LucideIcons.strikethrough;
+  static const inlineCode = LucideIcons.code;
+  static const codeBlock = LucideIcons.codeSquare;
+  static const quote = LucideIcons.quote;
   static const orderedList = LucideIcons.listOrdered;
   static const bulletList = LucideIcons.list;
   static const indentIncrease = LucideIcons.indentIncrease;
   static const indentDecrease = LucideIcons.indentDecrease;
+  static const format = LucideIcons.aLargeSmall;
+  static const highlight = LucideIcons.highlighter;
+  static const palette = LucideIcons.palette;
+  static const clearFormat = LucideIcons.removeFormatting;
+  static const alignLeft = LucideIcons.alignLeft;
+  static const alignCenter = LucideIcons.alignCenter;
+  static const alignRight = LucideIcons.alignRight;
+  static const alignJustify = LucideIcons.alignJustify;
 
   // ── 杂项 ────────────────────────────────────────────────────────
   static const repeat = LucideIcons.calendarSync;

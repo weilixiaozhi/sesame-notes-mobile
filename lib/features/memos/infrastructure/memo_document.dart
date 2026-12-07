@@ -13,7 +13,7 @@ import 'package:pdf/src/pdf/format/num.dart';
 // ignore: implementation_imports
 import 'package:pdf/src/pdf/obj/object_stream.dart';
 import 'package:xml/xml.dart';
-import 'package:flutter/widgets.dart' show StringCharacters;
+import 'package:flutter/widgets.dart' show Matrix4, StringCharacters;
 import 'package:sesame_notes/data/models/memo_delta.dart';
 import 'package:sesame_notes/data/models/memo.dart';
 import 'memo_document_style.dart';
@@ -91,28 +91,102 @@ class MemoDocument {
   );
 
   /// Markdown 源文保留空白；转义原文标点，格式标记仅由 writer 添加。
+  String _markdownEscape(String text) => text.replaceAllMapped(
+    RegExp(r'[\\`*_{}\[\]<>()#+\-.!|~&]'),
+    (match) => '\\${match[0]}',
+  );
+
+  /// 行内代码用比内容更长的反引号围栏，首尾空白由 CommonMark 的剥层规则保留。
+  String _markdownCodeSpan(String text) {
+    var fenceLength = 1;
+    for (final match in RegExp('`+').allMatches(text)) {
+      if (match[0]!.length >= fenceLength) fenceLength = match[0]!.length + 1;
+    }
+    final fence = '`' * fenceLength;
+    final pad =
+        text.startsWith('`') ||
+        text.endsWith('`') ||
+        text.startsWith(' ') ||
+        text.endsWith(' ') ||
+        text.trim().isEmpty;
+    return pad ? '$fence $text $fence' : '$fence$text$fence';
+  }
+
+  /// 链接地址中的括号与尖括号先编码，避免破坏 Markdown 链接边界。
+  String _markdownLinkUrl(String url) => url
+      .replaceAll('(', '%28')
+      .replaceAll(')', '%29')
+      .replaceAll('<', '%3C')
+      .replaceAll('>', '%3E');
+
+  /// Markdown 只输出可表达的样式：加粗、斜体、删除线、行内代码与链接。
+  String _markdownInline(MemoTextRun run) {
+    if (run.code) return _markdownCodeSpan(run.text);
+    final escaped = _markdownEscape(run.text);
+    if (escaped.trim().isEmpty) return escaped;
+    // 首尾空白留在标记外，避免 Markdown 把定界符当作普通文本。
+    final match = RegExp(r'^(\s*)([\s\S]*?)(\s*)$').firstMatch(escaped)!;
+    var body = match[2]!;
+    if (run.bold) body = '**$body**';
+    if (run.italic) body = '*$body*';
+    if (run.strike) body = '~~$body~~';
+    final styled = '${match[1]}$body${match[3]}';
+    return run.link == null
+        ? styled
+        : '[$styled](${_markdownLinkUrl(run.link!)})';
+  }
+
+  /// 连续代码块合并为一个围栏块，围栏长度大于内容中最长的反引号串。
+  String _markdownCodeFence(List<MemoParagraph> paragraphs, int start) {
+    var longest = 2;
+    for (
+      var index = start;
+      index < paragraphs.length && paragraphs[index].codeBlock;
+      index++
+    ) {
+      for (final match in RegExp('`+').allMatches(paragraphs[index].text)) {
+        if (match[0]!.length > longest) longest = match[0]!.length;
+      }
+    }
+    return '`' * (longest + 1);
+  }
+
+  /// Markdown 输出；无法用 Markdown 表达的样式直接丢弃，不改写正文。
   String markdown() {
-    String escape(String text) => text.replaceAllMapped(
-      RegExp(r'[\\`*_{}\[\]<>()#+\-.!|~&]'),
-      (match) => '\\${match[0]}',
-    );
     final out = StringBuffer();
     final counters = List.filled(6, 0);
     var previousWasList = false;
-    for (final paragraph in paragraphs) {
+    String? codeFence;
+    var codeOpen = false;
+    for (var index = 0; index < paragraphs.length; index++) {
+      final paragraph = paragraphs[index];
+      if (paragraph.codeBlock) {
+        if (previousWasList) {
+          out.writeln();
+          previousWasList = false;
+        }
+        if (!codeOpen) {
+          codeFence = _markdownCodeFence(paragraphs, index);
+          out.writeln(codeFence);
+          codeOpen = true;
+        }
+        out.writeln(paragraph.text);
+        final continues =
+            index + 1 < paragraphs.length && paragraphs[index + 1].codeBlock;
+        if (!continues) {
+          out.writeln(codeFence);
+          out.writeln();
+          codeFence = null;
+          codeOpen = false;
+        }
+        continue;
+      }
       if (previousWasList && paragraph.list == null) out.writeln();
       previousWasList = paragraph.list != null;
       var content = paragraph.runs.map((run) {
         // Markdown 单文件无法内嵌图片，保留可读占位；导出前由界面提示不包含图片。
         if (run is MemoImageRun) return '[图片]';
-        final textRun = run as MemoTextRun;
-        if (!textRun.bold || textRun.text.trim().isEmpty) {
-          return escape(textRun.text);
-        }
-        final match = RegExp(
-          r'^(\s*)([\s\S]*?)(\s*)$',
-        ).firstMatch(textRun.text)!;
-        return '${match[1]}**${escape(match[2]!)}**${match[3]}';
+        return _markdownInline(run as MemoTextRun);
       }).join();
       final prefix = switch (paragraph.list) {
         'ordered' => '${++counters[paragraph.indent]}. ',
@@ -137,8 +211,17 @@ class MemoDocument {
       }
       if (paragraph.text.isEmpty &&
           paragraph.imageIds.isEmpty &&
-          paragraph.list == null) {
+          paragraph.list == null &&
+          !paragraph.blockquote) {
         content = '<br>';
+      }
+      if (paragraph.blockquote) {
+        out.writeln('> $content');
+        // 连续引用行之间不留空行，引用结束后恢复段落间距。
+        final continues =
+            index + 1 < paragraphs.length && paragraphs[index + 1].blockquote;
+        if (!continues) out.writeln();
+        continue;
       }
       if (paragraph.list == null && paragraph.indent > 0) {
         out.writeln(
@@ -167,7 +250,17 @@ class MemoDocument {
     final xml = XmlBuilder();
     void element(String name, void Function() child) =>
         xml.element('w:$name', nest: child);
-    void run(MemoTextRun run) {
+
+    /// 超链接按地址去重，文档关系在正文生成后统一追加。
+    final links = <String, String>{};
+    String linkId(String url) =>
+        links.putIfAbsent(url, () => 'rIdLink${links.length + 1}');
+    String escapeAttribute(String value) => value
+        .replaceAll('&', '&amp;')
+        .replaceAll('"', '&quot;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;');
+    void run(MemoTextRun run, {bool codeBlock = false}) {
       if (run.text.runes.any(
         (c) =>
             (c < 32 && c != 9 && c != 10 && c != 13) ||
@@ -176,8 +269,64 @@ class MemoDocument {
       )) {
         throw const FormatException('MEMO_DOCX_UNREPRESENTABLE_CHARACTER');
       }
-      element('r', () {
-        if (run.bold) element('rPr', () => xml.element('w:b'));
+      void content() => element('r', () {
+        final code = run.code || codeBlock;
+        final color =
+            run.color ??
+            (run.link != null ? MemoDocumentStyle.linkColor : null);
+        final size = run.size == null
+            ? null
+            : (double.parse(run.size!) * 1.5).round();
+        if (code ||
+            run.bold ||
+            run.italic ||
+            run.strike ||
+            run.underline ||
+            run.link != null ||
+            color != null ||
+            size != null ||
+            run.background != null) {
+          element('rPr', () {
+            // Word 属性按固定顺序输出，覆盖字体、字形、颜色、字号和底纹。
+            if (code) {
+              xml.element(
+                'w:rFonts',
+                attributes: {
+                  'w:ascii': MemoDocumentStyle.codeFontFamily,
+                  'w:hAnsi': MemoDocumentStyle.codeFontFamily,
+                  'w:eastAsia': MemoDocumentStyle.codeFontFamily,
+                },
+              );
+            }
+            if (run.bold) xml.element('w:b');
+            if (run.italic) xml.element('w:i');
+            if (run.strike) xml.element('w:strike');
+            if (color != null) {
+              xml.element(
+                'w:color',
+                attributes: {'w:val': color.replaceFirst('#', '')},
+              );
+            }
+            if (size != null) {
+              xml.element('w:sz', attributes: {'w:val': '$size'});
+              xml.element('w:szCs', attributes: {'w:val': '$size'});
+            }
+            // 链接沿用编辑器的下划线语义，显式下划线追加同一属性。
+            if (run.underline || run.link != null) {
+              xml.element('w:u', attributes: {'w:val': 'single'});
+            }
+            if (run.background != null) {
+              xml.element(
+                'w:shd',
+                attributes: {
+                  'w:val': 'clear',
+                  'w:color': 'auto',
+                  'w:fill': run.background!.replaceFirst('#', ''),
+                },
+              );
+            }
+          });
+        }
         final pieces = run.text.split(RegExp(r'(\t|\n|\r)'));
         var offset = 0;
         for (final piece in pieces) {
@@ -195,6 +344,16 @@ class MemoDocument {
           }
         }
       });
+      final link = run.link;
+      if (link == null) {
+        content();
+        return;
+      }
+      xml.element(
+        'w:hyperlink',
+        attributes: {'r:id': linkId(link), 'w:history': '1'},
+        nest: content,
+      );
     }
 
     // 图片按出现顺序生成固定媒体部件与关系，同一标识复用同一部件。
@@ -365,14 +524,52 @@ class MemoDocument {
               );
             });
           }
-          if (p.list == null && p.indent > 0) {
+          if (p.blockquote) {
+            element(
+              'pBdr',
+              () => xml.element(
+                'w:left',
+                attributes: {
+                  'w:val': 'single',
+                  'w:sz': '12',
+                  'w:space': '8',
+                  'w:color': MemoDocumentStyle.quoteBorder,
+                },
+              ),
+            );
+          }
+          if (p.codeBlock) {
             xml.element(
-              'w:ind',
+              'w:shd',
               attributes: {
-                'w:left':
-                    '${(p.indent * MemoDocumentStyle.indent * 20).round()}',
+                'w:val': 'clear',
+                'w:color': 'auto',
+                'w:fill': MemoDocumentStyle.codeBackground,
               },
             );
+            // 代码行之间保持紧凑，避免段后间距把连续背景切成多条。
+            xml.element(
+              'w:spacing',
+              attributes: {'w:before': '0', 'w:after': '0'},
+            );
+          }
+          final left =
+              (p.blockquote ? 720 : 0) +
+              (p.list == null && p.indent > 0
+                  ? (p.indent * MemoDocumentStyle.indent * 20).round()
+                  : 0);
+          if (left > 0) {
+            xml.element('w:ind', attributes: {'w:left': '$left'});
+          }
+          // 对齐在 Word 中独立于段落类型，justify 对应两端对齐。
+          final align = switch (p.align) {
+            'center' => 'center',
+            'right' => 'right',
+            'justify' => 'both',
+            _ => null,
+          };
+          if (align != null) {
+            xml.element('w:jc', attributes: {'w:val': align});
           }
         });
         if (p.list == 'checked' || p.list == 'unchecked') {
@@ -380,7 +577,7 @@ class MemoDocument {
         }
         for (final r in p.runs) {
           if (r is MemoTextRun) {
-            run(r);
+            run(r, codeBlock: p.codeBlock);
           } else if (r is MemoImageRun) {
             imageRun(r);
           }
@@ -517,6 +714,7 @@ class MemoDocument {
           '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>'
           '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/>'
           '${imageParts.values.map((part) => '<Relationship Id="${part.relationship}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/${part.path.split('/').last}"/>').join()}'
+          '${links.entries.map((entry) => '<Relationship Id="${entry.value}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="${escapeAttribute(entry.key)}" TargetMode="External"/>').join()}'
           '</Relationships>',
       'word/document.xml': xml.buildDocument().toXmlString(),
       'word/styles.xml': styles,
@@ -536,7 +734,7 @@ class MemoDocument {
     return Uint8List.fromList(ZipEncoder().encode(archive)!);
   }
 
-  /// 按字素测量并分页，低层文字操作保留空格，避免大段落重复测量和空白丢失。
+  /// 按字素测量并分页，低层文字操作保留空格，支持行内样式、段落对齐与链接注解。
   Future<Uint8List> pdf(ByteData normalData, ByteData emojiData) async {
     final document = PdfDocument();
     final normal = _MemoPdfFont(document, normalData);
@@ -544,26 +742,250 @@ class MemoDocument {
     final fonts = [normal, emoji];
     // 同一图片在整篇中只嵌入一次，重复引用复用同一对象。
     final images = <String, PdfImage>{};
-    final textColor = PdfColor.fromHex(MemoDocumentStyle.textColor);
+    final pageWidth = PdfPageFormat.a4.width;
+    final pageHeight = PdfPageFormat.a4.height;
+    final margin = MemoDocumentStyle.pageMargin;
+    final counters = List.filled(6, 0);
     var page = PdfPage(document, pageFormat: PdfPageFormat.a4);
     var canvas = page.getGraphics();
-    var y = PdfPageFormat.a4.height - MemoDocumentStyle.pageMargin;
-    final counters = List.filled(6, 0);
+    var y = pageHeight - margin;
+
+    PdfColor colorOf(String? hex) =>
+        PdfColor.fromHex(hex ?? MemoDocumentStyle.textColor);
+
+    /// 选择能覆盖整个字素的字体；缺少字形时明确失败而不是输出空白。
+    _MemoPdfFont fontOf(String cluster) {
+      final font = fonts.firstWhere(
+        (candidate) =>
+            cluster.runes.every(candidate.font.charToGlyphIndexMap.containsKey),
+        orElse: () => normal,
+      );
+      if (cluster.runes.any(
+        (code) => !font.font.charToGlyphIndexMap.containsKey(code),
+      )) {
+        throw const FormatException('MEMO_PDF_MISSING_GLYPH');
+      }
+      return font;
+    }
+
+    void newPage() {
+      page = PdfPage(document, pageFormat: PdfPageFormat.a4);
+      canvas = page.getGraphics();
+      y = pageHeight - margin;
+    }
+
+    /// 逐簇绘制一行，背景、下划线、删除线、斜体与链接注解共用同一次定位。
+    void drawLine(
+      MemoParagraph paragraph,
+      _MemoPdfLine line,
+      double left, {
+      required bool last,
+      required bool advanceWhenEmpty,
+    }) {
+      final height = line.height;
+      if (line.clusters.isEmpty && !advanceWhenEmpty) return;
+      if (y < margin + height) newPage();
+      final justify =
+          paragraph.align == 'justify' && !last && line.clusters.length > 1;
+      final extra = justify
+          ? (line.maxWidth - line.width) / (line.clusters.length - 1)
+          : 0.0;
+      var x = left;
+      if (!justify) {
+        switch (paragraph.align) {
+          case 'center':
+            x += (line.maxWidth - line.width) / 2;
+          case 'right':
+            x += line.maxWidth - line.width;
+        }
+      }
+      if (paragraph.codeBlock) {
+        canvas.setColor(PdfColor.fromHex(MemoDocumentStyle.codeBackground));
+        canvas.drawRect(
+          left - 4,
+          y - height * 0.28,
+          line.maxWidth + 8,
+          height * 1.06,
+        );
+        canvas.fillPath();
+      }
+      if (paragraph.blockquote) {
+        canvas.setColor(PdfColor.fromHex(MemoDocumentStyle.quoteBorder));
+        canvas.drawRect(
+          left - MemoDocumentStyle.quoteIndent + 4,
+          y - height * 0.28,
+          MemoDocumentStyle.quoteBarWidth,
+          height * 1.06,
+        );
+        canvas.fillPath();
+      }
+      String? link;
+      var linkStart = 0.0;
+      var linkEnd = 0.0;
+      var linkSize = 0.0;
+      void flushLink() {
+        if (link == null) return;
+        PdfAnnot(
+          page,
+          PdfAnnotUrlLink(
+            rect: PdfRect.fromLBRT(
+              linkStart,
+              y - linkSize * 0.28,
+              linkEnd,
+              y + linkSize * 0.82,
+            ),
+            url: link!,
+          ),
+        );
+        link = null;
+      }
+
+      for (final cluster in line.clusters) {
+        if (cluster.background != null) {
+          canvas.setColor(cluster.background!);
+          canvas.drawRect(
+            x,
+            y - cluster.size * 0.28,
+            cluster.width,
+            cluster.size * 1.1,
+          );
+          canvas.fillPath();
+        }
+        canvas.setLineWidth(MemoDocumentStyle.boldStroke);
+        canvas.setColor(cluster.color);
+        final drawX = cluster.code
+            ? x + (cluster.width - cluster.glyphWidth) / 2
+            : x;
+        if (cluster.italic) {
+          // 字体没有独立斜体字形时，按基线做水平错切模拟斜体。
+          canvas.saveContext();
+          canvas.setTransform(
+            Matrix4.identity()
+              ..setEntry(0, 1, 0.21)
+              ..setEntry(0, 3, -0.21 * y),
+          );
+          canvas.drawString(
+            cluster.font,
+            cluster.size,
+            cluster.text,
+            drawX,
+            y,
+            mode: cluster.bold || paragraph.header != null
+                ? PdfTextRenderingMode.fillAndStroke
+                : PdfTextRenderingMode.fill,
+          );
+          canvas.restoreContext();
+        } else {
+          canvas.drawString(
+            cluster.font,
+            cluster.size,
+            cluster.text,
+            drawX,
+            y,
+            mode: cluster.bold || paragraph.header != null
+                ? PdfTextRenderingMode.fillAndStroke
+                : PdfTextRenderingMode.fill,
+          );
+        }
+        if (cluster.underline) {
+          canvas.setColor(cluster.color);
+          canvas.setLineWidth(cluster.size * 0.05);
+          canvas.drawLine(
+            x,
+            y - cluster.size * 0.12,
+            x + cluster.width,
+            y - cluster.size * 0.12,
+          );
+          canvas.strokePath();
+        }
+        if (cluster.strike) {
+          canvas.setColor(cluster.color);
+          canvas.setLineWidth(cluster.size * 0.05);
+          canvas.drawLine(
+            x,
+            y + cluster.size * 0.3,
+            x + cluster.width,
+            y + cluster.size * 0.3,
+          );
+          canvas.strokePath();
+        }
+        if (cluster.link != null) {
+          if (link != cluster.link) {
+            flushLink();
+            link = cluster.link;
+            linkStart = x;
+          }
+          linkEnd = x + cluster.width;
+          linkSize = cluster.size;
+        } else {
+          flushLink();
+        }
+        x += cluster.width + extra;
+      }
+      flushLink();
+      y -= height;
+    }
+
     void draw(MemoParagraph p) {
-      final size = p.header == null
+      final baseSize = p.header == null
           ? MemoDocumentStyle.bodySize
           : MemoDocumentStyle.headingSizes[p.header! - 1];
-      final lineHeight = size * MemoDocumentStyle.lineHeight;
       final left =
-          MemoDocumentStyle.pageMargin + p.indent * MemoDocumentStyle.indent;
-      var x = left;
-      void nextLine() {
-        y -= lineHeight;
-        x = left;
-        if (y < MemoDocumentStyle.pageMargin + lineHeight) {
-          page = PdfPage(document, pageFormat: PdfPageFormat.a4);
-          canvas = page.getGraphics();
-          y = PdfPageFormat.a4.height - MemoDocumentStyle.pageMargin;
+          margin +
+          p.indent * MemoDocumentStyle.indent +
+          (p.blockquote ? MemoDocumentStyle.quoteIndent : 0);
+      final lineWidth = pageWidth - margin - left;
+      var line = _MemoPdfLine(maxWidth: lineWidth, fallbackSize: baseSize);
+
+      void flush({required bool last, bool advanceWhenEmpty = true}) {
+        drawLine(p, line, left, last: last, advanceWhenEmpty: advanceWhenEmpty);
+        line = _MemoPdfLine(maxWidth: lineWidth, fallbackSize: baseSize);
+      }
+
+      void addText(String text, MemoTextRun style) {
+        if (text.isEmpty) return;
+        final size = style.size == null
+            ? baseSize
+            : double.parse(style.size!) * MemoDocumentStyle.pixelToPoint;
+        final code = style.code || p.codeBlock;
+        final color = colorOf(
+          style.color ??
+              (style.link != null ? MemoDocumentStyle.linkColor : null),
+        );
+        final background = style.background != null
+            ? colorOf(style.background)
+            : code
+            ? colorOf(MemoDocumentStyle.codeBackground)
+            : null;
+        for (final cluster in text.characters) {
+          final font = fontOf(cluster);
+          final glyphWidth = font.stringMetrics(cluster).advanceWidth * size;
+          // 代码按固定字宽排版：CJK/表情占一个字宽，其余占 0.6 字宽。
+          final wide =
+              cluster.runes.any((rune) => rune > 0x2e7f) ||
+              cluster.runes.length > 1;
+          final width = code ? size * (wide ? 1.0 : 0.6) : glyphWidth;
+          if (line.clusters.isNotEmpty && line.width + width > line.maxWidth) {
+            flush(last: false);
+          }
+          line.clusters.add(
+            _MemoPdfCluster(
+              text: cluster,
+              font: font,
+              size: size,
+              bold: style.bold,
+              italic: style.italic,
+              underline: style.underline || style.link != null,
+              strike: style.strike,
+              code: code,
+              color: color,
+              background: background,
+              link: style.link,
+              width: width,
+              glyphWidth: glyphWidth,
+            ),
+          );
+          line.width += width;
         }
       }
 
@@ -578,99 +1000,99 @@ class MemoDocument {
       for (var depth = p.indent + 1; depth < counters.length; depth++) {
         counters[depth] = 0;
       }
-      for (final run in <MemoRun>[
-        MemoTextRun(prefix),
-        ...p.runs,
-        const MemoTextRun('\n'),
-      ]) {
-        if (run is MemoImageRun) {
-          final media = this.media[run.mediaId];
-          // 字节缺失或格式不受支持时按与 DOCX 一致的占位文字绘制。
-          if (media == null || !['png', 'jpg'].contains(media.extension)) {
-            for (final cluster in '[图片]'.characters) {
-              final width = normal.stringMetrics(cluster).advanceWidth * size;
-              if (x + width >
-                      PdfPageFormat.a4.width - MemoDocumentStyle.pageMargin &&
-                  x > left) {
-                nextLine();
-              }
-              canvas.setColor(textColor);
-              canvas.drawString(normal, size, cluster, x, y);
-              x += width;
-            }
-            continue;
-          }
-          final maxWidth =
-              PdfPageFormat.a4.width - left - MemoDocumentStyle.pageMargin;
-          final sizeScale = media.width * 1.0 > maxWidth
-              ? maxWidth / media.width
-              : 1.0;
-          final width = media.width * sizeScale;
-          final height = media.height * sizeScale;
-          // 图片整体放不下时先换页，避免跨页裁切。
-          if (y - height < MemoDocumentStyle.pageMargin + lineHeight) {
-            page = PdfPage(document, pageFormat: PdfPageFormat.a4);
-            canvas = page.getGraphics();
-            y = PdfPageFormat.a4.height - MemoDocumentStyle.pageMargin;
-            x = left;
-          }
-          try {
-            final image = images.putIfAbsent(
-              run.mediaId,
-              () => PdfImage.file(document, bytes: media.bytes),
-            );
-            canvas.drawImage(image, x, y - height, width, height);
-          } catch (_) {
-            // 图片解码失败不阻断整篇导出，正文与占位继续输出。
-            for (final cluster in '[图片]'.characters) {
-              final width = normal.stringMetrics(cluster).advanceWidth * size;
-              canvas.setColor(textColor);
-              canvas.drawString(normal, size, cluster, x, y);
-              x += width;
-            }
-          }
-          y -= height;
+      if (prefix.isNotEmpty) addText(prefix, MemoTextRun(prefix));
+      for (final run in p.runs) {
+        if (run is MemoTextRun) {
+          addText(run.text, run);
           continue;
         }
-        for (final cluster in (run as MemoTextRun).text.characters) {
-          final font = fonts.firstWhere(
-            (f) => cluster.runes.every(f.font.charToGlyphIndexMap.containsKey),
-            orElse: () => normal,
-          );
-          if (cluster.runes.any(
-            (c) => !font.font.charToGlyphIndexMap.containsKey(c),
-          )) {
-            throw const FormatException('MEMO_PDF_MISSING_GLYPH');
-          }
-          final width = font.stringMetrics(cluster).advanceWidth * size;
-          if (x + width >
-                  PdfPageFormat.a4.width - MemoDocumentStyle.pageMargin &&
-              x > left) {
-            nextLine();
-          }
-          canvas.setLineWidth(MemoDocumentStyle.boldStroke);
-          canvas.setColor(textColor);
-          canvas.drawString(
-            font,
-            size,
-            cluster,
-            x,
-            y,
-            mode: run.bold || p.header != null
-                ? PdfTextRenderingMode.fillAndStroke
-                : PdfTextRenderingMode.fill,
-          );
-          x += width;
-          if (cluster == '\n' || cluster == '\r') nextLine();
+        final image = run as MemoImageRun;
+        flush(last: true, advanceWhenEmpty: false);
+        final media = this.media[image.mediaId];
+        // 字节缺失或格式不受支持时按与 DOCX 一致的占位文字绘制。
+        if (media == null || !['png', 'jpg'].contains(media.extension)) {
+          addText('[图片]', const MemoTextRun('[图片]'));
+          flush(last: true);
+          continue;
         }
+        final maxWidth = pageWidth - margin - left;
+        final scale = media.width > maxWidth ? maxWidth / media.width : 1.0;
+        final width = media.width * scale;
+        final height = media.height * scale;
+        // 图片整体放不下时先换页，避免跨页裁切。
+        if (y - height < margin + baseSize * MemoDocumentStyle.lineHeight) {
+          newPage();
+        }
+        try {
+          final pdfImage = images.putIfAbsent(
+            image.mediaId,
+            () => PdfImage.file(document, bytes: media.bytes),
+          );
+          canvas.drawImage(pdfImage, left, y - height, width, height);
+        } catch (_) {
+          // 图片解码失败不阻断整篇导出，正文与占位继续输出。
+          addText('[图片]', const MemoTextRun('[图片]'));
+          flush(last: true);
+          continue;
+        }
+        y -= height;
       }
-      y -= MemoDocumentStyle.paragraphSpacing;
+      flush(last: true);
+      if (!p.codeBlock) y -= MemoDocumentStyle.paragraphSpacing;
     }
 
     for (final p in paragraphs) {
       draw(p);
     }
     return document.save();
+  }
+}
+
+/// PDF 行内排版单元：同一字素共享字体、字号与全部行内样式。
+class _MemoPdfCluster {
+  _MemoPdfCluster({
+    required this.text,
+    required this.font,
+    required this.size,
+    required this.bold,
+    required this.italic,
+    required this.underline,
+    required this.strike,
+    required this.code,
+    required this.color,
+    required this.background,
+    required this.link,
+    required this.width,
+    required this.glyphWidth,
+  });
+  final String text;
+  final _MemoPdfFont font;
+  final double size;
+  final bool bold;
+  final bool italic;
+  final bool underline;
+  final bool strike;
+  final bool code;
+  final PdfColor color;
+  final PdfColor? background;
+  final String? link;
+  final double width;
+  final double glyphWidth;
+}
+
+/// PDF 中尚未交付的一行字素，宽度与高度在换行时确定。
+class _MemoPdfLine {
+  _MemoPdfLine({required this.maxWidth, required this.fallbackSize});
+  final double maxWidth;
+  final double fallbackSize;
+  final clusters = <_MemoPdfCluster>[];
+  double width = 0;
+  double get height {
+    var largest = fallbackSize;
+    for (final cluster in clusters) {
+      if (cluster.size > largest) largest = cluster.size;
+    }
+    return largest * MemoDocumentStyle.lineHeight;
   }
 }
 

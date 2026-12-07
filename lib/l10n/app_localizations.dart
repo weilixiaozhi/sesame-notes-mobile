@@ -10381,6 +10381,192 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Could not save the image, try again'**
   String get memoImageSaveFailed;
+
+  /// No description provided for @memoFormatPanelTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Format'**
+  String get memoFormatPanelTitle;
+
+  /// No description provided for @memoFormatParagraph.
+  ///
+  /// In en, this message translates to:
+  /// **'Body'**
+  String get memoFormatParagraph;
+
+  /// No description provided for @memoFormatLists.
+  ///
+  /// In en, this message translates to:
+  /// **'Lists'**
+  String get memoFormatLists;
+
+  /// No description provided for @memoOrderedList.
+  ///
+  /// In en, this message translates to:
+  /// **'Numbered list'**
+  String get memoOrderedList;
+
+  /// No description provided for @memoBulletList.
+  ///
+  /// In en, this message translates to:
+  /// **'Bulleted list'**
+  String get memoBulletList;
+
+  /// No description provided for @memoCheckList.
+  ///
+  /// In en, this message translates to:
+  /// **'Checklist'**
+  String get memoCheckList;
+
+  /// No description provided for @memoFormatAlign.
+  ///
+  /// In en, this message translates to:
+  /// **'Alignment'**
+  String get memoFormatAlign;
+
+  /// No description provided for @memoFormatColor.
+  ///
+  /// In en, this message translates to:
+  /// **'Text color'**
+  String get memoFormatColor;
+
+  /// No description provided for @memoFormatHighlight.
+  ///
+  /// In en, this message translates to:
+  /// **'Highlight'**
+  String get memoFormatHighlight;
+
+  /// No description provided for @memoFormatSize.
+  ///
+  /// In en, this message translates to:
+  /// **'Font size'**
+  String get memoFormatSize;
+
+  /// No description provided for @memoFormatSizeDefault.
+  ///
+  /// In en, this message translates to:
+  /// **'Default'**
+  String get memoFormatSizeDefault;
+
+  /// No description provided for @memoFormatClear.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear formatting'**
+  String get memoFormatClear;
+
+  /// No description provided for @memoFormatLink.
+  ///
+  /// In en, this message translates to:
+  /// **'Link'**
+  String get memoFormatLink;
+
+  /// No description provided for @memoLinkTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Link address'**
+  String get memoLinkTitle;
+
+  /// No description provided for @memoLinkHint.
+  ///
+  /// In en, this message translates to:
+  /// **'https://example.com'**
+  String get memoLinkHint;
+
+  /// No description provided for @memoLinkInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Only http:// or https:// links up to 2048 characters are supported'**
+  String get memoLinkInvalid;
+
+  /// No description provided for @memoLinkRemove.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove link'**
+  String get memoLinkRemove;
+
+  /// No description provided for @memoBold.
+  ///
+  /// In en, this message translates to:
+  /// **'Bold'**
+  String get memoBold;
+
+  /// No description provided for @memoItalic.
+  ///
+  /// In en, this message translates to:
+  /// **'Italic'**
+  String get memoItalic;
+
+  /// No description provided for @memoUnderline.
+  ///
+  /// In en, this message translates to:
+  /// **'Underline'**
+  String get memoUnderline;
+
+  /// No description provided for @memoStrikethrough.
+  ///
+  /// In en, this message translates to:
+  /// **'Strikethrough'**
+  String get memoStrikethrough;
+
+  /// No description provided for @memoInlineCode.
+  ///
+  /// In en, this message translates to:
+  /// **'Inline code'**
+  String get memoInlineCode;
+
+  /// No description provided for @memoQuote.
+  ///
+  /// In en, this message translates to:
+  /// **'Quote'**
+  String get memoQuote;
+
+  /// No description provided for @memoCodeBlock.
+  ///
+  /// In en, this message translates to:
+  /// **'Code block'**
+  String get memoCodeBlock;
+
+  /// No description provided for @memoAlignLeft.
+  ///
+  /// In en, this message translates to:
+  /// **'Align left'**
+  String get memoAlignLeft;
+
+  /// No description provided for @memoAlignCenter.
+  ///
+  /// In en, this message translates to:
+  /// **'Center'**
+  String get memoAlignCenter;
+
+  /// No description provided for @memoAlignRight.
+  ///
+  /// In en, this message translates to:
+  /// **'Align right'**
+  String get memoAlignRight;
+
+  /// No description provided for @memoAlignJustify.
+  ///
+  /// In en, this message translates to:
+  /// **'Justify'**
+  String get memoAlignJustify;
+
+  /// No description provided for @memoSearch.
+  ///
+  /// In en, this message translates to:
+  /// **'Find'**
+  String get memoSearch;
+
+  /// No description provided for @memoDefaultColor.
+  ///
+  /// In en, this message translates to:
+  /// **'Default color'**
+  String get memoDefaultColor;
+
+  /// No description provided for @memoDefaultHighlight.
+  ///
+  /// In en, this message translates to:
+  /// **'No highlight'**
+  String get memoDefaultHighlight;
 }
 
 class _AppLocalizationsDelegate

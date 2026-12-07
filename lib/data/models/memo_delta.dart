@@ -31,6 +31,29 @@ MemoImageRef? memoImageRefOf(Object? value) {
 String memoImageValue(String id, int percent) =>
     percent == 100 ? id : '$id|$percent';
 
+/// 链接长度上限，按 UTF-16 单元计算，与服务端及 Web 一致。
+const memoLinkMaxLength = 2048;
+
+/// 字号是固定枚举，三端渲染与导出共用同一组取值。
+const memoTextSizes = ['12', '14', '16', '18', '20', '24', '28', '32'];
+
+/// 行内颜色与高亮只接受六位十六进制值。
+final _memoColorValue = RegExp(r'^#[0-9a-f]{6}$', caseSensitive: false);
+final _memoLinkProtocol = RegExp(r'^https?://', caseSensitive: false);
+final _memoLinkForbidden = RegExp(r'[\s\x00-\x1f\x7f]');
+
+/// 校验 http/https 链接：必须有主机部分，不允许空白或控制字符。
+bool isMemoLink(String value) {
+  if (value.isEmpty || value.length > memoLinkMaxLength) return false;
+  if (!_memoLinkProtocol.hasMatch(value)) return false;
+  if (_memoLinkForbidden.hasMatch(value)) return false;
+  final host = value
+      .substring(value.indexOf('://') + 3)
+      .split(RegExp(r'[/?#]'))
+      .first;
+  return host.isNotEmpty;
+}
+
 /// delta_v1 的纯校验边界；异常不携带正文，供本地写入、同步及恢复共用。
 void validateMemoDelta(Object? value) {
   Never fail() => throw const FormatException('INVALID_MEMO_DELTA');
@@ -64,8 +87,18 @@ void validateMemoDelta(Object? value) {
     for (final key in attributes.keys) {
       final attribute = attributes[key];
       switch (key) {
-        case 'bold':
+        case 'bold' || 'italic' || 'underline' || 'strike' || 'code':
           if (attribute is! bool) fail();
+        case 'link':
+          if (attribute is! String || !isMemoLink(attribute)) fail();
+        case 'color' || 'background':
+          if (attribute is! String || !_memoColorValue.hasMatch(attribute)) {
+            fail();
+          }
+        case 'size':
+          if (attribute is! String || !memoTextSizes.contains(attribute)) {
+            fail();
+          }
         case 'header':
           if (attribute is! num || ![1, 2, 3].contains(attribute)) fail();
         case 'list':
@@ -85,16 +118,38 @@ void validateMemoDelta(Object? value) {
               attribute > 5) {
             fail();
           }
+        case 'align':
+          if (!['left', 'center', 'right', 'justify'].contains(attribute)) {
+            fail();
+          }
+        case 'blockquote':
+          if (attribute is! bool) fail();
+        case 'code-block':
+          // Web 端 Quill 以 'plain' 表示无语法高亮的代码块，移动端写入布尔值。
+          if (attribute != true && attribute != 'plain') fail();
         default:
           fail();
       }
     }
-    // 与服务端一致，段落格式只作用于换行，不能混合标题和列表。
-    if (['header', 'list', 'indent'].any(attributes.containsKey) &&
+    // 与服务端一致，段落格式只作用于换行；标题、列表、引用与代码块互斥。
+    if ([
+          'header',
+          'list',
+          'indent',
+          'align',
+          'blockquote',
+          'code-block',
+        ].any(attributes.containsKey) &&
         !RegExp(r'^\n+$').hasMatch(insert)) {
       fail();
     }
-    if (attributes.containsKey('header') && attributes.containsKey('list')) {
+    if ([
+          'header',
+          'list',
+          'blockquote',
+          'code-block',
+        ].where(attributes.containsKey).length >
+        1) {
       fail();
     }
   }
@@ -120,7 +175,26 @@ sealed class MemoRun {
 class MemoTextRun extends MemoRun {
   final String text;
   final bool bold;
-  const MemoTextRun(this.text, {this.bold = false});
+  final bool italic;
+  final bool underline;
+  final bool strike;
+  final bool code;
+  final String? link;
+  final String? color;
+  final String? background;
+  final String? size;
+  const MemoTextRun(
+    this.text, {
+    this.bold = false,
+    this.italic = false,
+    this.underline = false,
+    this.strike = false,
+    this.code = false,
+    this.link,
+    this.color,
+    this.background,
+    this.size,
+  });
 }
 
 /// 正文中的一次图片引用；导出时按可承载的格式内嵌或降级为占位。
@@ -134,11 +208,17 @@ class MemoParagraph {
   final int? header;
   final String? list;
   final int indent;
+  final String? align;
+  final bool blockquote;
+  final bool codeBlock;
   MemoParagraph(
     Iterable<MemoRun> runs, {
     this.header,
     this.list,
     this.indent = 0,
+    this.align,
+    this.blockquote = false,
+    this.codeBlock = false,
   }) : runs = List.unmodifiable(runs);
   String get text =>
       runs.whereType<MemoTextRun>().map((run) => run.text).join();
@@ -147,6 +227,20 @@ class MemoParagraph {
   Iterable<String> get imageIds =>
       runs.whereType<MemoImageRun>().map((run) => run.mediaId);
 }
+
+/// 将单个文字操作的属性还原为导出共用的行内样式。
+MemoTextRun _memoTextRun(String text, Map attributes) => MemoTextRun(
+  text,
+  bold: attributes['bold'] == true,
+  italic: attributes['italic'] == true,
+  underline: attributes['underline'] == true,
+  strike: attributes['strike'] == true,
+  code: attributes['code'] == true,
+  link: attributes['link'] as String?,
+  color: attributes['color'] as String?,
+  background: attributes['background'] as String?,
+  size: attributes['size'] as String?,
+);
 
 List<MemoParagraph> memoParagraphs(Object? body) {
   validateMemoDelta(body);
@@ -162,7 +256,7 @@ List<MemoParagraph> memoParagraphs(Object? body) {
     final pieces = (op['insert'] as String).split('\n');
     for (var index = 0; index < pieces.length; index++) {
       if (pieces[index].isNotEmpty) {
-        runs.add(MemoTextRun(pieces[index], bold: attributes['bold'] == true));
+        runs.add(_memoTextRun(pieces[index], attributes));
       }
       if (index < pieces.length - 1) {
         paragraphs.add(
@@ -171,6 +265,11 @@ List<MemoParagraph> memoParagraphs(Object? body) {
             header: (attributes['header'] as num?)?.toInt(),
             list: attributes['list'] as String?,
             indent: (attributes['indent'] as num?)?.toInt() ?? 0,
+            align: attributes['align'] as String?,
+            blockquote: attributes['blockquote'] == true,
+            codeBlock:
+                attributes['code-block'] == true ||
+                attributes['code-block'] == 'plain',
           ),
         );
         runs = [];

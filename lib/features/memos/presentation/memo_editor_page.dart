@@ -43,6 +43,7 @@ import '../../../theme/typography.dart';
 import '../application/memo_draft.dart';
 import '../application/memo_providers.dart';
 import 'memo_editor_document.dart';
+import 'memo_editor_format.dart';
 import 'memo_editor_styles.dart';
 import 'memo_editor_surface.dart';
 import 'memo_image_embed.dart';
@@ -941,12 +942,22 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
           children: [
             PrimaryHeader(
               showBack: true,
-              actions: valid && !_readOnly
+              actions: valid
                   ? [
-                      HeaderTextAction(
-                        label: l.commonSave,
-                        onPressed: _busy ? null : _finishEditing,
+                      QuillToolbarSearchButton(
+                        controller: _quill,
+                        options: QuillToolbarSearchButtonOptions(
+                          iconData: AppIcons.search,
+                          iconSize: AppDimens.icon20,
+                          iconButtonFactor: 1,
+                          tooltip: l.memoSearch,
+                        ),
                       ),
+                      if (!_readOnly)
+                        HeaderTextAction(
+                          label: l.commonSave,
+                          onPressed: _busy ? null : _finishEditing,
+                        ),
                     ]
                   : null,
               title: _displayedNoteTitle.isNotEmpty
@@ -1108,85 +1119,489 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
     ],
   );
 
-  Widget _toolbar(AppLocalizations l) => SingleChildScrollView(
-    scrollDirection: Axis.horizontal,
-    child: Row(
-      children: [
-        MemoHistoryButtons(controller: _quill),
-        IconButton(
-          tooltip: l.memoInsertImage,
-          icon: const Icon(AppIcons.image, size: AppDimens.icon20),
-          onPressed: _busy ? null : _insertImage,
-        ),
-        if (_pendingImageValue != null)
+  /// 高频行内格式与格式面板入口保持在单行，其余按钮收进底部面板。
+  Widget _toolbar(AppLocalizations l) => ListenableBuilder(
+    listenable: _quill,
+    builder: (context, _) => SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          MemoHistoryButtons(controller: _quill),
           IconButton(
-            tooltip: l.memoImagePaste,
-            icon: const Icon(AppIcons.paste, size: AppDimens.icon20),
-            onPressed: _busy ? null : _pastePendingImage,
+            tooltip: l.memoInsertImage,
+            icon: const Icon(AppIcons.image, size: AppDimens.icon20),
+            onPressed: _busy ? null : _insertImage,
           ),
-        QuillToolbarToggleStyleButton(
-          controller: _quill,
-          attribute: Attribute.bold,
-          baseOptions: memoToolbarButtonOptions,
-          options: const QuillToolbarToggleStyleButtonOptions(
-            iconData: AppIcons.bold,
+          if (_pendingImageValue != null)
+            IconButton(
+              tooltip: l.memoImagePaste,
+              icon: const Icon(AppIcons.paste, size: AppDimens.icon20),
+              onPressed: _busy ? null : _pastePendingImage,
+            ),
+          _inlineButton(l.memoBold, AppIcons.bold, Attribute.bold),
+          _inlineButton(l.memoItalic, AppIcons.italic, Attribute.italic),
+          _inlineButton(
+            l.memoUnderline,
+            AppIcons.underline,
+            Attribute.underline,
           ),
-        ),
-        for (final attribute in [Attribute.h1, Attribute.h2, Attribute.h3])
-          TextButton(
-            onPressed: () {
-              final active =
-                  _quill
-                      .getSelectionStyle()
-                      .attributes[Attribute.header.key]
-                      ?.value ==
-                  attribute.value;
-              _quill.formatSelection(Attribute.clone(Attribute.list, null));
-              _quill.formatSelection(
-                Attribute.clone(attribute, active ? null : attribute.value),
-              );
-            },
-            child: Text('H${attribute.value}'),
+          _inlineButton(
+            l.memoStrikethrough,
+            AppIcons.strikethrough,
+            Attribute.strikeThrough,
           ),
-        QuillToolbarToggleStyleButton(
-          controller: _quill,
-          attribute: Attribute.ol,
-          baseOptions: memoToolbarButtonOptions,
-          options: const QuillToolbarToggleStyleButtonOptions(
-            iconData: AppIcons.orderedList,
+          _inlineButton(
+            l.memoInlineCode,
+            AppIcons.inlineCode,
+            Attribute.inlineCode,
           ),
-        ),
-        QuillToolbarToggleStyleButton(
-          controller: _quill,
-          attribute: Attribute.ul,
-          baseOptions: memoToolbarButtonOptions,
-          options: const QuillToolbarToggleStyleButtonOptions(
-            iconData: AppIcons.bulletList,
+          IconButton(
+            tooltip: l.memoFormatLink,
+            icon: const Icon(AppIcons.link, size: AppDimens.icon20),
+            onPressed: _busy || _quill.selection.isCollapsed ? null : _editLink,
           ),
-        ),
-        QuillToolbarToggleCheckListButton(
-          controller: _quill,
-          baseOptions: memoToolbarButtonOptions,
-          options: const QuillToolbarToggleCheckListButtonOptions(
-            iconData: AppIcons.checklist,
+          IconButton(
+            tooltip: l.memoFormatPanelTitle,
+            icon: const Icon(AppIcons.format, size: AppDimens.icon20),
+            onPressed: _busy ? null : _showFormatPanel,
           ),
-        ),
-        IconButton(
-          tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-          icon: const Icon(AppIcons.indentDecrease, size: AppDimens.icon20),
-          onPressed: () => _indent(-1),
-        ),
-        IconButton(
-          tooltip: MaterialLocalizations.of(context).nextPageTooltip,
-          icon: const Icon(AppIcons.indentIncrease, size: AppDimens.icon20),
-          onPressed: () => _indent(1),
-        ),
-      ],
+        ],
+      ),
     ),
   );
+
+  /// 行内开关在当前选区命中时使用主操作色。
+  Widget _inlineButton(String tooltip, IconData icon, Attribute attribute) {
+    final active = memoInlineActive(_quill, attribute);
+    return IconButton(
+      tooltip: tooltip,
+      icon: Icon(
+        icon,
+        size: AppDimens.icon20,
+        color: active ? AppTokens.buttonPrimary(context) : null,
+      ),
+      onPressed: _busy ? null : () => memoToggleInline(_quill, attribute),
+    );
+  }
+
+  /// 格式面板按段落、列表、对齐、字号、颜色与高亮分区，改动立即写回正文。
+  Future<void> _showFormatPanel() async {
+    final l = AppLocalizations.of(context);
+    try {
+      await showAppSheet<void>(
+        context: context,
+        heightFactor: 0.8,
+        child: AppSheet(
+          title: l.memoFormatPanelTitle,
+          child: ListenableBuilder(
+            listenable: _quill,
+            builder: (context, _) {
+              final attributes = memoSelectionStyle(_quill).attributes;
+              final header = attributes[Attribute.header.key]?.value;
+              final list = attributes[Attribute.list.key]?.value;
+              final body =
+                  !attributes.containsKey(Attribute.header.key) &&
+                  !attributes.containsKey(Attribute.list.key) &&
+                  !attributes.containsKey(Attribute.blockQuote.key) &&
+                  !attributes.containsKey(Attribute.codeBlock.key);
+              return ListView(
+                padding: EdgeInsets.zero,
+                children: [
+                  _formatGroup(
+                    context,
+                    l.memoFormatParagraph,
+                    Wrap(
+                      spacing: AppDimens.p8,
+                      runSpacing: AppDimens.p8,
+                      children: [
+                        _choice(context, l.memoFormatParagraph, body, () {
+                          memoApplyParagraphType(_quill, null);
+                        }),
+                        for (final level in [1, 2, 3])
+                          _choice(context, 'H$level', header == level, () {
+                            memoSetHeader(_quill, level);
+                          }),
+                        _choice(
+                          context,
+                          l.memoQuote,
+                          attributes.containsKey(Attribute.blockQuote.key),
+                          () => memoToggleParagraphBlock(
+                            _quill,
+                            Attribute.blockQuote,
+                          ),
+                        ),
+                        _choice(
+                          context,
+                          l.memoCodeBlock,
+                          attributes.containsKey(Attribute.codeBlock.key),
+                          () => memoToggleParagraphBlock(
+                            _quill,
+                            Attribute.codeBlock,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  _formatGroup(
+                    context,
+                    l.memoFormatLists,
+                    Row(
+                      children: [
+                        _listButton(
+                          context,
+                          list == 'ordered',
+                          l.memoOrderedList,
+                          AppIcons.orderedList,
+                          'ordered',
+                        ),
+                        _listButton(
+                          context,
+                          list == 'bullet',
+                          l.memoBulletList,
+                          AppIcons.bulletList,
+                          'bullet',
+                        ),
+                        _listButton(
+                          context,
+                          list == 'checked' || list == 'unchecked',
+                          l.memoCheckList,
+                          AppIcons.checklist,
+                          'unchecked',
+                        ),
+                        const SizedBox(width: AppDimens.p8),
+                        IconButton(
+                          tooltip: MaterialLocalizations.of(
+                            context,
+                          ).backButtonTooltip,
+                          icon: const Icon(
+                            AppIcons.indentDecrease,
+                            size: AppDimens.icon20,
+                          ),
+                          onPressed: () => _indent(-1),
+                        ),
+                        IconButton(
+                          tooltip: MaterialLocalizations.of(
+                            context,
+                          ).nextPageTooltip,
+                          icon: const Icon(
+                            AppIcons.indentIncrease,
+                            size: AppDimens.icon20,
+                          ),
+                          onPressed: () => _indent(1),
+                        ),
+                      ],
+                    ),
+                  ),
+                  _formatGroup(
+                    context,
+                    l.memoFormatAlign,
+                    Row(
+                      children: [
+                        _alignButton(
+                          context,
+                          'left',
+                          l.memoAlignLeft,
+                          AppIcons.alignLeft,
+                        ),
+                        _alignButton(
+                          context,
+                          'center',
+                          l.memoAlignCenter,
+                          AppIcons.alignCenter,
+                        ),
+                        _alignButton(
+                          context,
+                          'right',
+                          l.memoAlignRight,
+                          AppIcons.alignRight,
+                        ),
+                        _alignButton(
+                          context,
+                          'justify',
+                          l.memoAlignJustify,
+                          AppIcons.alignJustify,
+                        ),
+                      ],
+                    ),
+                  ),
+                  _formatGroup(
+                    context,
+                    l.memoFormatSize,
+                    _sizeChoices(context, l),
+                  ),
+                  _formatGroup(
+                    context,
+                    l.memoFormatColor,
+                    _palette(context, l, highlight: false),
+                  ),
+                  _formatGroup(
+                    context,
+                    l.memoFormatHighlight,
+                    _palette(context, l, highlight: true),
+                  ),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      onPressed: () => memoClearFormat(_quill),
+                      icon: const Icon(
+                        AppIcons.clearFormat,
+                        size: AppDimens.icon20,
+                      ),
+                      label: Text(l.memoFormatClear),
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      );
+    } catch (error, stackTrace) {
+      logger.error(
+        'MemoEditor',
+        '打开格式面板失败',
+        safeErrorSummary(error),
+        stackTrace,
+      );
+      if (mounted && _identityValid) {
+        showToast(context, l.commonOperationFailed);
+      }
+    }
+  }
+
+  /// 面板分区与正文使用同一套标签和间距令牌。
+  Widget _formatGroup(BuildContext context, String title, Widget child) =>
+      Padding(
+        padding: const EdgeInsets.only(bottom: AppDimens.p16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              title,
+              style: AppTextTokens.label(
+                context,
+              ).copyWith(color: AppTokens.textSecondary(context)),
+            ),
+            const SizedBox(height: AppDimens.p8),
+            child,
+          ],
+        ),
+      );
+
+  Widget _choice(
+    BuildContext context,
+    String label,
+    bool selected,
+    VoidCallback onTap,
+  ) => ChoiceChip(
+    label: Text(label),
+    selected: selected,
+    visualDensity: VisualDensity.compact,
+    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    onSelected: (_) => onTap(),
+  );
+
+  Widget _listButton(
+    BuildContext context,
+    bool selected,
+    String tooltip,
+    IconData icon,
+    String list,
+  ) => IconButton(
+    tooltip: tooltip,
+    icon: Icon(
+      icon,
+      size: AppDimens.icon20,
+      color: selected ? AppTokens.buttonPrimary(context) : null,
+    ),
+    onPressed: () => memoSetList(_quill, list),
+  );
+
+  Widget _alignButton(
+    BuildContext context,
+    String value,
+    String tooltip,
+    IconData icon,
+  ) => IconButton(
+    tooltip: tooltip,
+    icon: Icon(
+      icon,
+      size: AppDimens.icon20,
+      color: memoCurrentAlign(_quill) == value
+          ? AppTokens.buttonPrimary(context)
+          : null,
+    ),
+    onPressed: () => memoSetAlign(_quill, value),
+  );
+
+  /// 字号面板提供默认值与固定枚举，写回的是迁移到旧端也能识别的字符串。
+  Widget _sizeChoices(BuildContext context, AppLocalizations l) {
+    final current = memoSelectionStyle(
+      _quill,
+    ).attributes[Attribute.size.key]?.value;
+    return Wrap(
+      spacing: AppDimens.p8,
+      runSpacing: AppDimens.p8,
+      children: [
+        _choice(context, l.memoFormatSizeDefault, current == null, () {
+          _quill.formatSelection(Attribute.clone(Attribute.size, null));
+        }),
+        for (final size in memoTextSizes)
+          _choice(context, size, current == size, () {
+            _quill.formatSelection(Attribute.clone(Attribute.size, size));
+          }),
+      ],
+    );
+  }
+
+  /// 颜色与高亮共用同一固定色板，默认项负责移除对应属性。
+  Widget _palette(
+    BuildContext context,
+    AppLocalizations l, {
+    required bool highlight,
+  }) {
+    final attribute = highlight ? Attribute.background : Attribute.color;
+    final current = memoSelectionStyle(_quill).attributes[attribute.key]?.value;
+    final selectedValue = current is String ? current.toUpperCase() : null;
+    final palette = highlight ? memoHighlightPalette : memoTextColorPalette;
+    return Wrap(
+      spacing: AppDimens.p8,
+      runSpacing: AppDimens.p8,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        _choice(
+          context,
+          highlight ? l.memoDefaultHighlight : l.memoDefaultColor,
+          current == null,
+          () => _quill.formatSelection(Attribute.clone(attribute, null)),
+        ),
+        for (final hex in palette)
+          _swatch(
+            context,
+            hex,
+            selectedValue == hex.toUpperCase(),
+            () => _quill.formatSelection(Attribute.clone(attribute, hex)),
+          ),
+      ],
+    );
+  }
+
+  Widget _swatch(
+    BuildContext context,
+    String hex,
+    bool selected,
+    VoidCallback onTap,
+  ) {
+    final color = Color(0xff000000 | int.parse(hex.substring(1), radix: 16));
+    return Semantics(
+      label: hex.toUpperCase(),
+      selected: selected,
+      button: true,
+      child: InkWell(
+        onTap: onTap,
+        customBorder: const CircleBorder(),
+        child: Container(
+          width: AppDimens.p32,
+          height: AppDimens.p32,
+          decoration: BoxDecoration(
+            color: color,
+            shape: BoxShape.circle,
+            border: Border.all(
+              color: selected
+                  ? AppTokens.buttonPrimary(context)
+                  : AppTokens.border(context),
+              width: selected ? 2 : 1,
+            ),
+          ),
+          child: selected
+              ? Icon(
+                  AppIcons.check,
+                  size: AppDimens.icon16,
+                  color: color.computeLuminance() > 0.5
+                      ? Colors.black
+                      : Colors.white,
+                )
+              : null,
+        ),
+      ),
+    );
+  }
+
+  /// 链接只接受 http/https 地址，空地址表示移除已有链接。
+  Future<void> _editLink() async {
+    final l = AppLocalizations.of(context);
+    final existing = memoSelectionStyle(
+      _quill,
+    ).attributes[Attribute.link.key]?.value;
+    final controller = TextEditingController(
+      text: existing is String ? existing : '',
+    );
+    String? error;
+    try {
+      final value = await showDialog<String>(
+        context: context,
+        builder: (context) => StatefulBuilder(
+          builder: (context, update) {
+            void submit() {
+              final text = controller.text.trim();
+              if (text.isEmpty) {
+                Navigator.pop(context, '');
+                return;
+              }
+              if (!isMemoLink(text)) {
+                update(() => error = l.memoLinkInvalid);
+                return;
+              }
+              Navigator.pop(context, text);
+            }
+
+            return AlertDialog(
+              title: Text(l.memoLinkTitle),
+              content: SizedBox(
+                width: 420,
+                child: TextField(
+                  controller: controller,
+                  autofocus: true,
+                  keyboardType: TextInputType.url,
+                  maxLength: memoLinkMaxLength,
+                  decoration: InputDecoration(
+                    hintText: l.memoLinkHint,
+                    errorText: error,
+                  ),
+                  onSubmitted: (_) => submit(),
+                ),
+              ),
+              actions: [
+                if (existing is String && existing.isNotEmpty)
+                  TextButton(
+                    onPressed: () => Navigator.pop(context, ''),
+                    child: Text(l.memoLinkRemove),
+                  ),
+                TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: Text(l.commonCancel),
+                ),
+                TextButton(onPressed: submit, child: Text(l.commonConfirm)),
+              ],
+            );
+          },
+        ),
+      );
+      if (!mounted || value == null) return;
+      memoSetLink(_quill, value.isEmpty ? null : value);
+    } catch (error, stackTrace) {
+      logger.error('MemoEditor', '编辑链接失败', safeErrorSummary(error), stackTrace);
+      if (mounted && _identityValid) {
+        showToast(context, l.commonOperationFailed);
+      }
+    } finally {
+      controller.dispose();
+    }
+  }
+
   void _indent(int delta) {
     final level =
-        (_quill.getSelectionStyle().attributes[Attribute.indent.key]?.value
+        (memoSelectionStyle(_quill).attributes[Attribute.indent.key]?.value
             as int? ??
         0);
     final next = (level + delta).clamp(0, 5);

@@ -163,6 +163,12 @@ class _MemoEditorSurfaceState extends State<MemoEditorSurface> {
       contextMenuBuilder: widget.contextMenuBuilder,
       onTapUp: widget.onTapUp,
       embedBuilders: widget.embedBuilders,
+      // 页内查找只匹配正文文字，图片嵌入不参与命中。
+      // ignore: experimental_member_use
+      searchConfig: const QuillSearchConfig(
+        // ignore: experimental_member_use
+        searchEmbedMode: SearchEmbedMode.none,
+      ),
     ),
   );
 }

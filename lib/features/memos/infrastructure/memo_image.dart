@@ -58,7 +58,7 @@ abstract final class MemoImage {
     MemoDocument document, {
     bool Function()? isCancelled,
   }) async {
-    final painters = <({TextPainter painter, double x, double y})>[];
+    final rows = <_MemoPngRow>[];
     final images = <ui.Image>[];
     ui.PictureRecorder? recorder;
     ui.Picture? picture;
@@ -106,16 +106,28 @@ abstract final class MemoImage {
         for (var i = paragraph.indent + 1; i < counters.length; i++) {
           counters[i] = 0;
         }
-        final x = margin + paragraph.indent * MemoDocumentStyle.indent * scale;
+        final indent = paragraph.indent * MemoDocumentStyle.indent * scale;
+        final x =
+            margin +
+            indent +
+            (paragraph.blockquote ? MemoDocumentStyle.quoteIndent * scale : 0);
         final fontSize =
             scale *
             (paragraph.header == null
                 ? MemoDocumentStyle.bodySize
                 : MemoDocumentStyle.headingSizes[paragraph.header! - 1]);
+        final textAlign = switch (paragraph.align) {
+          'center' => TextAlign.center,
+          'right' => TextAlign.right,
+          'justify' => TextAlign.justify,
+          _ => TextAlign.left,
+        };
         // 图片段落通常没有文字；有文字时先排版文字，再按块输出图片。
         if (paragraph.text.isNotEmpty || paragraph.imageIds.isEmpty) {
+          final textRuns = paragraph.runs.whereType<MemoTextRun>().toList();
           final painter = TextPainter(
             textDirection: TextDirection.ltr,
+            textAlign: textAlign,
             text: TextSpan(
               style: TextStyle(
                 color: const Color(0xff000000),
@@ -129,21 +141,25 @@ abstract final class MemoImage {
               ),
               children: [
                 TextSpan(text: prefix),
-                for (final run in paragraph.runs.whereType<MemoTextRun>())
+                for (final run in textRuns)
                   TextSpan(
                     text: run.text,
-                    style: run.bold
-                        ? const TextStyle(fontWeight: FontWeight.bold)
-                        : null,
+                    style: _inlineStyle(run, paragraph, fontSize),
                   ),
-                if (paragraph.runs.whereType<MemoTextRun>().isEmpty)
-                  const TextSpan(text: ' '),
+                if (textRuns.isEmpty) const TextSpan(text: ' '),
               ],
             ),
           );
-          painters.add((painter: painter, x: x, y: y));
           painter.layout(maxWidth: width - margin - x);
-          y += painter.height + MemoDocumentStyle.paragraphSpacing * scale;
+          rows.add(
+            _MemoPngRow(painter: painter, x: x, y: y, paragraph: paragraph),
+          );
+          // 连续代码行不留段间距，浅灰底色才能连成一整块。
+          y +=
+              painter.height +
+              (paragraph.codeBlock
+                  ? 0
+                  : MemoDocumentStyle.paragraphSpacing * scale);
         }
         for (final mediaId in paragraph.imageIds) {
           final media = document.media[mediaId];
@@ -151,7 +167,14 @@ abstract final class MemoImage {
           if (decoded == null) {
             final painter = placeholder(fontSize);
             painter.layout(maxWidth: contentWidth);
-            painters.add((painter: painter, x: margin, y: y));
+            rows.add(
+              _MemoPngRow(
+                painter: painter,
+                x: margin,
+                y: y,
+                paragraph: paragraph,
+              ),
+            );
             y += painter.height + MemoDocumentStyle.paragraphSpacing * scale;
             continue;
           }
@@ -159,11 +182,14 @@ abstract final class MemoImage {
           final drawWidth = contentWidth.toDouble();
           final drawHeight = drawWidth * decoded.height / decoded.width;
           images.add(decoded);
-          painters.add((
-            painter: _ImagePainter(decoded, Size(drawWidth, drawHeight)),
-            x: margin,
-            y: y,
-          ));
+          rows.add(
+            _MemoPngRow(
+              painter: _ImagePainter(decoded, Size(drawWidth, drawHeight)),
+              x: margin,
+              y: y,
+              paragraph: paragraph,
+            ),
+          );
           y += drawHeight + MemoDocumentStyle.paragraphSpacing * scale;
         }
         if (y + margin > maxHeight || width * (y + margin) > maxPixels) {
@@ -184,7 +210,44 @@ abstract final class MemoImage {
       recorder = ui.PictureRecorder();
       final canvas = Canvas(recorder);
       canvas.drawColor(const Color(0xffffffff), BlendMode.src);
-      for (final row in painters) {
+      // 先铺代码块底色与引用竖线，再绘制文字和图片，避免覆盖正文。
+      for (final row in rows) {
+        final paragraph = row.paragraph;
+        if (paragraph.codeBlock) {
+          canvas.drawRect(
+            Rect.fromLTRB(
+              margin - 4 * scale,
+              row.y - 4 * scale,
+              width - margin + 4 * scale,
+              row.y + row.painter.height + 4 * scale,
+            ),
+            Paint()
+              ..color = _colorOf(
+                MemoDocumentStyle.codeBackground,
+                const Color(0xfff2f2f2),
+              ),
+          );
+        }
+        if (paragraph.blockquote) {
+          canvas.drawRect(
+            Rect.fromLTRB(
+              row.x - MemoDocumentStyle.quoteIndent * scale + 4 * scale,
+              row.y,
+              row.x -
+                  MemoDocumentStyle.quoteIndent * scale +
+                  4 * scale +
+                  MemoDocumentStyle.quoteBarWidth * scale,
+              row.y + row.painter.height,
+            ),
+            Paint()
+              ..color = _colorOf(
+                MemoDocumentStyle.quoteBorder,
+                const Color(0xffcccccc),
+              ),
+          );
+        }
+      }
+      for (final row in rows) {
         row.painter.paint(canvas, Offset(row.x, row.y));
       }
       picture = recorder.endRecording();
@@ -202,11 +265,73 @@ abstract final class MemoImage {
       }
       // 绘制中异常时也结束尚未交付的录制，释放已记录的文字与绘图命令。
       if (recorder?.isRecording ?? false) recorder!.endRecording().dispose();
-      for (final row in painters) {
+      for (final row in rows) {
         row.painter.dispose();
       }
     }
   }
+}
+
+/// PNG 排版结果中的一行文字或一张图片；段落语义用于绘制块级装饰。
+class _MemoPngRow {
+  _MemoPngRow({
+    required this.painter,
+    required this.x,
+    required this.y,
+    required this.paragraph,
+  });
+  final TextPainter painter;
+  final double x;
+  final double y;
+  final MemoParagraph paragraph;
+}
+
+/// 把十六进制颜色还原为不透明颜色；校验边界已保证格式正确。
+Color _colorOf(String hex, Color fallback) {
+  try {
+    return Color(0xff000000 | int.parse(hex.substring(1), radix: 16));
+  } catch (_) {
+    return fallback;
+  }
+}
+
+/// PNG 行内样式与 PDF/DOCX 采用同一套取值：链接默认使用链接色并加下划线。
+TextStyle _inlineStyle(
+  MemoTextRun run,
+  MemoParagraph paragraph,
+  double parentSize,
+) {
+  final code = run.code || paragraph.codeBlock;
+  final color = run.color != null
+      ? _colorOf(run.color!, const Color(0xff000000))
+      : run.link != null
+      ? _colorOf(MemoDocumentStyle.linkColor, const Color(0xff1a73e8))
+      : null;
+  final decorations = <TextDecoration>[
+    if (run.underline || run.link != null) TextDecoration.underline,
+    if (run.strike) TextDecoration.lineThrough,
+  ];
+  return TextStyle(
+    fontFamily: code ? MemoDocumentStyle.codeFontFamilyFlutter : null,
+    fontFamilyFallback: code
+        ? const [MemoDocumentStyle.fontFamily, 'MemoExportEmoji']
+        : null,
+    fontSize: run.size == null
+        ? null
+        : double.parse(run.size!) * MemoImage.scale,
+    fontStyle: run.italic ? FontStyle.italic : null,
+    fontWeight: run.bold ? FontWeight.bold : null,
+    color: color,
+    backgroundColor: run.background != null
+        ? _colorOf(run.background!, const Color(0xfffff59d))
+        : code
+        ? _colorOf(MemoDocumentStyle.codeBackground, const Color(0xfff2f2f2))
+        : null,
+    decoration: decorations.isEmpty
+        ? null
+        : TextDecoration.combine(decorations),
+    decorationColor: color,
+  );
 }
 
 /// 图片绘制器沿用 TextPainter 的位置记录，取消与释放路径保持同一集合。
