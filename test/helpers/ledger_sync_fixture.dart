@@ -170,7 +170,7 @@ class LedgerSyncFixture implements HttpClientAdapter {
         ...jsonDecode(
               transactionPayload(t, [
                 for (final s in splits)
-                  (memberId: s.memberId, amount: s.amount),
+                  (memberId: s.memberId, amount: s.amount, splitId: s.splitId),
               ], payerMemberId: t.payerMemberId),
             )
             as Map<String, dynamic>,

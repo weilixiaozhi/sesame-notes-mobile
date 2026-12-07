@@ -10502,6 +10502,17 @@ class $TransactionSplitsTable extends TransactionSplits
       'REFERENCES transactions (id) ON DELETE CASCADE',
     ),
   );
+  static const VerificationMeta _splitIdMeta = const VerificationMeta(
+    'splitId',
+  );
+  @override
+  late final GeneratedColumn<String> splitId = GeneratedColumn<String>(
+    'split_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _memberIdMeta = const VerificationMeta(
     'memberId',
   );
@@ -10523,7 +10534,13 @@ class $TransactionSplitsTable extends TransactionSplits
     requiredDuringInsert: true,
   );
   @override
-  List<GeneratedColumn> get $columns => [id, transactionId, memberId, amount];
+  List<GeneratedColumn> get $columns => [
+    id,
+    transactionId,
+    splitId,
+    memberId,
+    amount,
+  ];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
@@ -10549,6 +10566,12 @@ class $TransactionSplitsTable extends TransactionSplits
       );
     } else if (isInserting) {
       context.missing(_transactionIdMeta);
+    }
+    if (data.containsKey('split_id')) {
+      context.handle(
+        _splitIdMeta,
+        splitId.isAcceptableOrUnknown(data['split_id']!, _splitIdMeta),
+      );
     }
     if (data.containsKey('member_id')) {
       context.handle(
@@ -10583,6 +10606,10 @@ class $TransactionSplitsTable extends TransactionSplits
         DriftSqlType.string,
         data['${effectivePrefix}transaction_id'],
       )!,
+      splitId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}split_id'],
+      ),
       memberId: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}member_id'],
@@ -10602,11 +10629,14 @@ class $TransactionSplitsTable extends TransactionSplits
 
 class TransactionSplit extends DataClass
     implements Insertable<TransactionSplit>, TransactionSplitSnapshot {
-  /// 本地自增行标识(纯本地,不参与契约;契约内 splits 以交易内嵌数组传输,无独立 id)。
+  /// 本地自增行标识(纯本地,不参与契约;契约内的分摊身份使用 split_id)。
   final int id;
 
   /// 所属交易 UUID;交易删除时级联清理。
   final String transactionId;
+
+  /// 服务端分摊 UUID；本地新建且尚未同步的行写 null。
+  final String? splitId;
 
   /// 参与人成员 id:引用 ledger_members。
   final String memberId;
@@ -10616,6 +10646,7 @@ class TransactionSplit extends DataClass
   const TransactionSplit({
     required this.id,
     required this.transactionId,
+    this.splitId,
     required this.memberId,
     required this.amount,
   });
@@ -10624,6 +10655,9 @@ class TransactionSplit extends DataClass
     final map = <String, Expression>{};
     map['id'] = Variable<int>(id);
     map['transaction_id'] = Variable<String>(transactionId);
+    if (!nullToAbsent || splitId != null) {
+      map['split_id'] = Variable<String>(splitId);
+    }
     map['member_id'] = Variable<String>(memberId);
     map['amount'] = Variable<String>(amount);
     return map;
@@ -10633,6 +10667,9 @@ class TransactionSplit extends DataClass
     return TransactionSplitsCompanion(
       id: Value(id),
       transactionId: Value(transactionId),
+      splitId: splitId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(splitId),
       memberId: Value(memberId),
       amount: Value(amount),
     );
@@ -10646,6 +10683,7 @@ class TransactionSplit extends DataClass
     return TransactionSplit(
       id: serializer.fromJson<int>(json['id']),
       transactionId: serializer.fromJson<String>(json['transactionId']),
+      splitId: serializer.fromJson<String?>(json['splitId']),
       memberId: serializer.fromJson<String>(json['memberId']),
       amount: serializer.fromJson<String>(json['amount']),
     );
@@ -10656,6 +10694,7 @@ class TransactionSplit extends DataClass
     return <String, dynamic>{
       'id': serializer.toJson<int>(id),
       'transactionId': serializer.toJson<String>(transactionId),
+      'splitId': serializer.toJson<String?>(splitId),
       'memberId': serializer.toJson<String>(memberId),
       'amount': serializer.toJson<String>(amount),
     };
@@ -10664,11 +10703,13 @@ class TransactionSplit extends DataClass
   TransactionSplit copyWith({
     int? id,
     String? transactionId,
+    Value<String?> splitId = const Value.absent(),
     String? memberId,
     String? amount,
   }) => TransactionSplit(
     id: id ?? this.id,
     transactionId: transactionId ?? this.transactionId,
+    splitId: splitId.present ? splitId.value : this.splitId,
     memberId: memberId ?? this.memberId,
     amount: amount ?? this.amount,
   );
@@ -10678,6 +10719,7 @@ class TransactionSplit extends DataClass
       transactionId: data.transactionId.present
           ? data.transactionId.value
           : this.transactionId,
+      splitId: data.splitId.present ? data.splitId.value : this.splitId,
       memberId: data.memberId.present ? data.memberId.value : this.memberId,
       amount: data.amount.present ? data.amount.value : this.amount,
     );
@@ -10688,6 +10730,7 @@ class TransactionSplit extends DataClass
     return (StringBuffer('TransactionSplit(')
           ..write('id: $id, ')
           ..write('transactionId: $transactionId, ')
+          ..write('splitId: $splitId, ')
           ..write('memberId: $memberId, ')
           ..write('amount: $amount')
           ..write(')'))
@@ -10695,13 +10738,14 @@ class TransactionSplit extends DataClass
   }
 
   @override
-  int get hashCode => Object.hash(id, transactionId, memberId, amount);
+  int get hashCode => Object.hash(id, transactionId, splitId, memberId, amount);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       (other is TransactionSplit &&
           other.id == this.id &&
           other.transactionId == this.transactionId &&
+          other.splitId == this.splitId &&
           other.memberId == this.memberId &&
           other.amount == this.amount);
 }
@@ -10709,17 +10753,20 @@ class TransactionSplit extends DataClass
 class TransactionSplitsCompanion extends UpdateCompanion<TransactionSplit> {
   final Value<int> id;
   final Value<String> transactionId;
+  final Value<String?> splitId;
   final Value<String> memberId;
   final Value<String> amount;
   const TransactionSplitsCompanion({
     this.id = const Value.absent(),
     this.transactionId = const Value.absent(),
+    this.splitId = const Value.absent(),
     this.memberId = const Value.absent(),
     this.amount = const Value.absent(),
   });
   TransactionSplitsCompanion.insert({
     this.id = const Value.absent(),
     required String transactionId,
+    this.splitId = const Value.absent(),
     required String memberId,
     required String amount,
   }) : transactionId = Value(transactionId),
@@ -10728,12 +10775,14 @@ class TransactionSplitsCompanion extends UpdateCompanion<TransactionSplit> {
   static Insertable<TransactionSplit> custom({
     Expression<int>? id,
     Expression<String>? transactionId,
+    Expression<String>? splitId,
     Expression<String>? memberId,
     Expression<String>? amount,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
       if (transactionId != null) 'transaction_id': transactionId,
+      if (splitId != null) 'split_id': splitId,
       if (memberId != null) 'member_id': memberId,
       if (amount != null) 'amount': amount,
     });
@@ -10742,12 +10791,14 @@ class TransactionSplitsCompanion extends UpdateCompanion<TransactionSplit> {
   TransactionSplitsCompanion copyWith({
     Value<int>? id,
     Value<String>? transactionId,
+    Value<String?>? splitId,
     Value<String>? memberId,
     Value<String>? amount,
   }) {
     return TransactionSplitsCompanion(
       id: id ?? this.id,
       transactionId: transactionId ?? this.transactionId,
+      splitId: splitId ?? this.splitId,
       memberId: memberId ?? this.memberId,
       amount: amount ?? this.amount,
     );
@@ -10761,6 +10812,9 @@ class TransactionSplitsCompanion extends UpdateCompanion<TransactionSplit> {
     }
     if (transactionId.present) {
       map['transaction_id'] = Variable<String>(transactionId.value);
+    }
+    if (splitId.present) {
+      map['split_id'] = Variable<String>(splitId.value);
     }
     if (memberId.present) {
       map['member_id'] = Variable<String>(memberId.value);
@@ -10776,6 +10830,7 @@ class TransactionSplitsCompanion extends UpdateCompanion<TransactionSplit> {
     return (StringBuffer('TransactionSplitsCompanion(')
           ..write('id: $id, ')
           ..write('transactionId: $transactionId, ')
+          ..write('splitId: $splitId, ')
           ..write('memberId: $memberId, ')
           ..write('amount: $amount')
           ..write(')'))
@@ -26587,6 +26642,7 @@ typedef $$TransactionSplitsTableCreateCompanionBuilder =
     TransactionSplitsCompanion Function({
       Value<int> id,
       required String transactionId,
+      Value<String?> splitId,
       required String memberId,
       required String amount,
     });
@@ -26594,6 +26650,7 @@ typedef $$TransactionSplitsTableUpdateCompanionBuilder =
     TransactionSplitsCompanion Function({
       Value<int> id,
       Value<String> transactionId,
+      Value<String?> splitId,
       Value<String> memberId,
       Value<String> amount,
     });
@@ -26641,6 +26698,11 @@ class $$TransactionSplitsTableFilterComposer
   });
   ColumnFilters<int> get id => $composableBuilder(
     column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get splitId => $composableBuilder(
+    column: $table.splitId,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -26692,6 +26754,11 @@ class $$TransactionSplitsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get splitId => $composableBuilder(
+    column: $table.splitId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get memberId => $composableBuilder(
     column: $table.memberId,
     builder: (column) => ColumnOrderings(column),
@@ -26737,6 +26804,9 @@ class $$TransactionSplitsTableAnnotationComposer
   });
   GeneratedColumn<int> get id =>
       $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get splitId =>
+      $composableBuilder(column: $table.splitId, builder: (column) => column);
 
   GeneratedColumn<String> get memberId =>
       $composableBuilder(column: $table.memberId, builder: (column) => column);
@@ -26803,11 +26873,13 @@ class $$TransactionSplitsTableTableManager
               ({
                 Value<int> id = const Value.absent(),
                 Value<String> transactionId = const Value.absent(),
+                Value<String?> splitId = const Value.absent(),
                 Value<String> memberId = const Value.absent(),
                 Value<String> amount = const Value.absent(),
               }) => TransactionSplitsCompanion(
                 id: id,
                 transactionId: transactionId,
+                splitId: splitId,
                 memberId: memberId,
                 amount: amount,
               ),
@@ -26815,11 +26887,13 @@ class $$TransactionSplitsTableTableManager
               ({
                 Value<int> id = const Value.absent(),
                 required String transactionId,
+                Value<String?> splitId = const Value.absent(),
                 required String memberId,
                 required String amount,
               }) => TransactionSplitsCompanion.insert(
                 id: id,
                 transactionId: transactionId,
+                splitId: splitId,
                 memberId: memberId,
                 amount: amount,
               ),

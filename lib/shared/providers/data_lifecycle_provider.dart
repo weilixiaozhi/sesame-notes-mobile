@@ -454,6 +454,7 @@ class DataLifecycleActions {
         (splitsByTx[s.transactionId] ??= []).add((
           memberId: s.memberId,
           amount: s.amount,
+          splitId: s.splitId,
         ));
       }
       // 成员引用完成重映射后冻结一次初始包，同一 outbox mutation 在失败重试中复用。

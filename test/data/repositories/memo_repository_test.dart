@@ -448,6 +448,29 @@ void main() {
     expect(await repo.getEntries(x), isEmpty);
   });
 
+  test('保存与读取原样保留卡片字段 ID，旧条目无 ID 仍可读取', () async {
+    await repo.createBook(id: a, name: '密码', type: 'credentials');
+    const fieldId = '9f8e7d6c-5b4a-4392-8171-60514f3e2d1c';
+    await repo.saveEntry(
+      MemoEntry(
+        id: e,
+        memoBookId: a,
+        bookType: 'credentials',
+        title: '带 ID 的卡片',
+        bodyJson: encodeMemoFields(const [
+          MemoField(label: '账号', value: 'alice', id: fieldId),
+          MemoField(label: '密码', value: 'secret'),
+        ]),
+        createdAt: time,
+        updatedAt: time,
+      ),
+      await repo.target(a),
+    );
+    final saved = await repo.getEntry(e, await repo.target(a));
+    expect(saved!.fields.map((field) => field.id), [fieldId, null]);
+    expect(saved.fields.map((field) => field.label), ['账号', '密码']);
+  });
+
   // 未知字段不参与导入，已声明字段照常校验；重复键和深层嵌套等歧义仍然拒绝。
   test('JSON 未知字段被忽略，已声明字段照常导入', () async {
     await repo.createBook(id: a, name: '密码', type: 'credentials');

@@ -500,6 +500,10 @@ class AccountingProjection {
     } else {
       transaction = null;
     }
+    // 稳定分摊标识直接来自解析后的交易模型，不重复读取原始载荷。
+    final splitIdsByMember = transaction == null
+        ? const <String, String>{}
+        : _splitIdsByMemberOf(transaction);
     final accountId = _runtime.currentAccountIdForCloudOperation('读取交易变更链');
     // 存在 pending 本地修改的实体遇到更高 remote revision，
     // 不得直接覆盖本地（本地编辑会丢），必须进入 conflict 供 UI 决策。
@@ -550,7 +554,7 @@ class AccountingProjection {
       );
       return;
     }
-    await upsertTransaction(transaction!);
+    await upsertTransaction(transaction!, splitIdsByMember: splitIdsByMember);
   }
 
   /// 执行applyCategory对应的同步步骤，沿用所属域的身份与事务规则。
@@ -969,7 +973,13 @@ class AccountingProjection {
   }
 
   /// 原子写入权威交易快照与分摊，并对齐服务端 revision。
-  Future<void> upsertTransaction(Transaction tx) async {
+  ///
+  /// [splitIdsByMember] 是本次载荷携带的分摊稳定标识（member_id → split id）；
+  /// 旧载荷没有 id 时沿用本地已保存行的 split_id，保持同一分摊身份不漂移。
+  Future<void> upsertTransaction(
+    Transaction tx, {
+    Map<String, String> splitIdsByMember = const {},
+  }) async {
     try {
       // 全量快照与增量、冲突采用共用同一边界，写入前必须验证全部分摊。
       validateSplitMembers(tx);
@@ -1014,7 +1024,13 @@ class AccountingProjection {
                 deletedAt: const d.Value(null),
               ),
             );
-        // 指定分摊整批替换:客户端模型 tx.splits 即契约 TransactionSplit 列表。
+        // 指定分摊整批替换：删除前读取本地已保存的稳定标识，旧载荷按成员沿用。
+        final existing = await (_runtime.db.select(
+          _runtime.db.transactionSplits,
+        )..where((s) => s.transactionId.equals(tx.id))).get();
+        final existingIds = {
+          for (final row in existing) row.memberId: row.splitId,
+        };
         await (_runtime.db.delete(
           _runtime.db.transactionSplits,
         )..where((s) => s.transactionId.equals(tx.id))).go();
@@ -1023,6 +1039,9 @@ class AccountingProjection {
             for (final s in tx.splits)
               TransactionSplitsCompanion.insert(
                 transactionId: tx.id,
+                splitId: d.Value(
+                  splitIdsByMember[s.memberId] ?? existingIds[s.memberId],
+                ),
                 memberId: s.memberId,
                 amount: s.amount,
               ),
@@ -1037,6 +1056,21 @@ class AccountingProjection {
       logger.error('SyncService', '交易落库失败: ${tx.id}', safeErrorSummary(error));
       rethrow;
     }
+  }
+
+  /// 读取解析后交易的分摊稳定标识，按 member_id 索引；旧载荷没有 id 时返回空映射。
+  Map<String, String> _splitIdsByMemberOf(Transaction tx) {
+    final ids = <String, String>{};
+    for (var index = 0; index < tx.splits.length; index++) {
+      final split = tx.splits[index];
+      final id = split.id;
+      if (id == null) continue;
+      if (!_memberIdPattern.hasMatch(id)) {
+        throw FormatException('交易分摊 splits[$index].id 必须是有效 UUID');
+      }
+      ids[split.memberId] = id;
+    }
+    return ids;
   }
 
   /// 校验分摊的成员身份；成员资料可稍后同步，合法引用必须完整保留。

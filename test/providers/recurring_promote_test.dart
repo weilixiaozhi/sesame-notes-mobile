@@ -289,12 +289,22 @@ void main() {
             as Map<String, dynamic>;
     expect(ordinaryPayload['created_by_member_id'], registered);
     expect(edited['aa_mode'], '2');
+    final editedSplits = (edited['splits'] as List)
+        .cast<Map<String, dynamic>>();
     expect(
-      edited['splits'],
-      unorderedEquals([
-        {'member_id': registered, 'amount': '60'},
-        {'member_id': seeded.placeholder, 'amount': '39'},
-      ]),
+      editedSplits.map((split) => split['member_id']),
+      unorderedEquals([registered, seeded.placeholder]),
+    );
+    expect(
+      editedSplits.map((split) => split['amount']),
+      unorderedEquals(['60', '39']),
+    );
+    expect(
+      editedSplits.every(
+        (split) => split['id'] is String && (split['id'] as String).isNotEmpty,
+      ),
+      isTrue,
+      reason: '分摊行随载荷携带稳定 id',
     );
     expect(
       occurrences.singleWhere(

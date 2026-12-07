@@ -176,6 +176,9 @@ class LedgerMemberSnapshot {
 class TransactionSplitSnapshot {
   final int id;
   final String transactionId;
+
+  /// 服务端分摊 UUID；本地新建但尚未同步的行为 null。
+  final String? splitId;
   final String memberId;
   final String amount;
 
@@ -183,6 +186,7 @@ class TransactionSplitSnapshot {
   const TransactionSplitSnapshot({
     required this.id,
     required this.transactionId,
+    this.splitId,
     required this.memberId,
     required this.amount,
   });

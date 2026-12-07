@@ -78,7 +78,13 @@ class AccountingPayloadCodec {
       'payer_member_id': tx.payerMemberId,
       'aa_mode': tx.aaMode?.toString(),
       'splits': [
-        for (final s in splits) {'member_id': s.memberId, 'amount': s.amount},
+        for (final s in splits)
+          {
+            // 稳定标识有则上报；旧数据缺失时服务端按成员唯一键兼容。
+            if (s.splitId != null) 'id': s.splitId,
+            'member_id': s.memberId,
+            'amount': s.amount,
+          },
       ],
       'last_edited_at': (tx.lastEditedAt as DateTime?)
           ?.toUtc()

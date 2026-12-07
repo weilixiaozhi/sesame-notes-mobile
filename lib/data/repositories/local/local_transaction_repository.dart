@@ -766,11 +766,20 @@ class LocalTransactionRepository implements CurrencyTransactionRepository {
 
   /// 整批替换指定分摊行:先删后插(与后端 upsert 整批替换语义一致)。
   /// splits 为 null 或空列表时清空该交易全部分摊行。
+  ///
+  /// 分摊稳定标识的落库规则：调用方携带 id 时直接使用；否则按成员沿用已保存行的
+  /// split id（旧数据为空则保持为空，由服务端生成）；全新行生成 uuid v4。
   Future<void> replaceTransactionSplits(
     SesameDatabase executor,
     String transactionId,
     List<TransactionSplitInput>? splits,
   ) async {
+    final existing = await (executor.select(
+      executor.transactionSplits,
+    )..where((t) => t.transactionId.equals(transactionId))).get();
+    final splitIdsByMember = <String, String?>{
+      for (final row in existing) row.memberId: row.splitId,
+    };
     await (executor.delete(
       executor.transactionSplits,
     )..where((t) => t.transactionId.equals(transactionId))).go();
@@ -782,6 +791,12 @@ class LocalTransactionRepository implements CurrencyTransactionRepository {
         rows.map(
           (s) => TransactionSplitsCompanion.insert(
             transactionId: transactionId,
+            splitId: d.Value(
+              s.id ??
+                  (splitIdsByMember.containsKey(s.memberId)
+                      ? splitIdsByMember[s.memberId]
+                      : _uuid.v4()),
+            ),
             memberId: s.memberId,
             amount: s.amount,
           ),
@@ -1014,17 +1029,20 @@ class LocalTransactionRepository implements CurrencyTransactionRepository {
     return readTransactionCategories(db, transactions);
   }
 
-  /// 分摊行直接以成员身份和金额表达。
+  /// 分摊行直接以成员身份、金额和稳定标识表达。
   Future<List<ContractSplit>> _toContractSplits(
     List<TransactionSplit> splits,
   ) async {
     if (splits.isEmpty) return const [];
-    return [for (final s in splits) (memberId: s.memberId, amount: s.amount)];
+    return [
+      for (final s in splits)
+        (memberId: s.memberId, amount: s.amount, splitId: s.splitId),
+    ];
   }
 }
 
-/// 契约形状的分摊行：member_id 直传（不映射回 user/virtual）。
-typedef ContractSplit = ({String memberId, String amount});
+/// 契约形状的分摊行：member_id 直传（不映射回 user/virtual），splitId 为可选稳定标识。
+typedef ContractSplit = ({String memberId, String amount, String? splitId});
 
 /// 构造契约形状的 transaction payload（snake_case 键，与 push 侧生成模型
 /// wire name 对齐，保证 SyncService.push 反序列化即消费成功）。
@@ -1053,7 +1071,13 @@ String transactionPayload(
     'payer_member_id': payerMemberId,
     'aa_mode': t.aaMode?.toString(),
     'splits': [
-      for (final s in splits) {'member_id': s.memberId, 'amount': s.amount},
+      for (final s in splits)
+        {
+          // 稳定标识有则上报；旧数据缺失时服务端按成员唯一键兼容。
+          if (s.splitId != null) 'id': s.splitId,
+          'member_id': s.memberId,
+          'amount': s.amount,
+        },
     ],
     'last_edited_at': t.lastEditedAt?.toUtc().toIso8601String(),
   });

@@ -12,12 +12,16 @@ part 'transaction_split.g.dart';
 ///
 /// Properties:
 /// * [memberId]
+/// * [id]
 /// * [amount]
 @BuiltValue()
 abstract class TransactionSplit
     implements Built<TransactionSplit, TransactionSplitBuilder> {
   @BuiltValueField(wireName: r'member_id')
   String get memberId;
+
+  @BuiltValueField(wireName: r'id')
+  String? get id;
 
   @BuiltValueField(wireName: r'amount')
   String get amount;
@@ -53,6 +57,13 @@ class _$TransactionSplitSerializer
       object.memberId,
       specifiedType: const FullType(String),
     );
+    if (object.id != null) {
+      yield r'id';
+      yield serializers.serialize(
+        object.id,
+        specifiedType: const FullType(String),
+      );
+    }
     yield r'amount';
     yield serializers.serialize(
       object.amount,
@@ -89,6 +100,14 @@ class _$TransactionSplitSerializer
             specifiedType: const FullType(String),
           ) as String;
           result.memberId = valueDes;
+          break;
+        case r'id':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType.nullable(String),
+          ) as String?;
+          if (valueDes == null) continue;
+          result.id = valueDes;
           break;
         case r'amount':
           final valueDes = serializers.deserialize(

@@ -22,6 +22,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sesame_notes/infrastructure/api/api_client_provider.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:uuid/uuid.dart';
 import '../../../data/models/memo.dart';
 import '../../../data/models/memo_delta.dart';
 import '../../../data/models/memo_fields.dart';
@@ -70,9 +71,11 @@ class MemoEditorPage extends ConsumerStatefulWidget {
 
 /// 卡片编辑器里的一行可增删字段；名称与取值各占一个输入框。
 class _CardFieldRow {
+  /// 稳定字段标识；从云端旧数据还原时可以为空，新增字段一律生成 UUID。
+  final String? id;
   final label = TextEditingController();
   final value = TextEditingController();
-  _CardFieldRow({String label = '', String value = ''}) {
+  _CardFieldRow({this.id, String label = '', String value = ''}) {
     this.label.text = label;
     this.value.text = value;
   }
@@ -146,7 +149,9 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
     _title.text = entry?.title ?? '';
     _title.addListener(_changed);
     for (final field in entry?.fields ?? const <MemoField>[]) {
-      _addRow(_CardFieldRow(label: field.label, value: field.value));
+      _addRow(
+        _CardFieldRow(id: field.id, label: field.label, value: field.value),
+      );
     }
     _quill = MemoEditorController(
       readOnly: _readOnly,
@@ -251,7 +256,7 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
       l.memoPhone,
       l.memoEmail,
     ]) {
-      _addRow(_CardFieldRow(label: label));
+      _addRow(_CardFieldRow(id: const Uuid().v4(), label: label));
     }
   }
 
@@ -277,7 +282,12 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
   void _addField() {
     if (_fields.length >= memoFieldLimit) return;
     setState(() {
-      _addRow(_CardFieldRow(label: AppLocalizations.of(context).memoNewField));
+      _addRow(
+        _CardFieldRow(
+          id: const Uuid().v4(),
+          label: AppLocalizations.of(context).memoNewField,
+        ),
+      );
     });
     _changed();
   }
@@ -723,11 +733,15 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
     );
   }
 
-  /// 保存时丢弃名称与取值都为空的字段，其余按当前顺序写出。
+  /// 保存时丢弃名称与取值都为空的字段，其余按当前顺序写出并保留稳定 ID。
   List<MemoField> _cardFields() => [
     for (final row in _fields)
       if (row.label.text.trim().isNotEmpty || row.value.text.isNotEmpty)
-        MemoField(label: row.label.text.trim(), value: row.value.text),
+        MemoField(
+          id: row.id,
+          label: row.label.text.trim(),
+          value: row.value.text,
+        ),
   ];
 
   /// 名称可以留空，但只要填了取值就必须有字段名；整张卡片不能完全为空。

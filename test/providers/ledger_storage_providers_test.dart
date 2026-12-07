@@ -645,9 +645,19 @@ void main() {
       );
       final payload = jsonDecode(change.payload) as Map<String, dynamic>;
       expect(payload['occurrence_date'], '2026-08-01');
-      expect(payload['splits'], [
-        {'member_id': registeredMemberId(id, testUserId), 'amount': '30'},
-      ], reason: '转云后保留指定分摊金额，并将本人引用映射到当前账号');
+      final payloadSplits = (payload['splits'] as List)
+          .cast<Map<String, dynamic>>();
+      expect(
+        payloadSplits.single['member_id'],
+        registeredMemberId(id, testUserId),
+        reason: '转云后保留指定分摊金额，并将本人引用映射到当前账号',
+      );
+      expect(payloadSplits.single['amount'], '30');
+      expect(
+        payloadSplits.single['id'],
+        isA<String>(),
+        reason: '转云后的分摊行携带稳定 id',
+      );
     },
   );
 

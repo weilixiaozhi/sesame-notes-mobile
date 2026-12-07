@@ -21,7 +21,9 @@ String _preservedObjects(sql.Database raw) => jsonEncode({
   'objects': [
     for (final row in raw.select(
       "SELECT type,name,tbl_name,sql FROM sqlite_master WHERE type IN ('index','trigger') "
-      "AND tbl_name NOT IN ('cloud_record_edit_histories','memo_media') ORDER BY type,name",
+      "AND tbl_name NOT IN ('cloud_record_edit_histories','memo_media') "
+      // 结构 15 的增量索引不属于来源对象，单独由结构 15 用例核验。
+      "AND name <> 'idx_transaction_splits_split' ORDER BY type,name",
     ))
       Map<String, Object?>.from(row),
   ],
@@ -63,7 +65,7 @@ void main() {
   });
 
   for (final version in [10, 11, 12, 13]) {
-    test('结构$version升级到14，所有非目标数据和结构对象原样保留', () async {
+    test('结构$version升级到15，所有非目标数据和结构对象原样保留', () async {
       final file = File(p.join(directory.path, 'source.sqlite'));
       await createSchemaUpgradeDatabaseFixture(file, version);
       final raw = sql.sqlite3.open(file.path);
@@ -108,7 +110,7 @@ void main() {
 
         await db.customSelect('SELECT 1').get();
 
-        expect(raw.userVersion, 14);
+        expect(raw.userVersion, currentSchemaVersion);
         expect(databaseRows(raw), expectedUpgradedRows(before));
         expect(_preservedObjects(raw), objects);
         final failure = await db.select(db.syncPullErrors).getSingle();
@@ -304,7 +306,8 @@ void main() {
     ('外键悬空', "UPDATE transaction_splits SET transaction_id='missing'"),
     ('来源版本6', 'PRAGMA user_version=6'),
     ('来源版本9', 'PRAGMA user_version=9'),
-    ('未来版本', 'PRAGMA user_version=15'),
+    ('来源版本14', 'PRAGMA user_version=14'),
+    ('未来版本', 'PRAGMA user_version=${currentSchemaVersion + 1}'),
   ]) {
     test('$name拒绝打开并完整保留原结构和数据', () async {
       final file = File(p.join(directory.path, 'invalid.sqlite'));

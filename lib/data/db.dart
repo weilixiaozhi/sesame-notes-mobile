@@ -11,6 +11,7 @@ import 'package:sesame_notes/data/models/day_event.dart' show DayLimits;
 
 part 'db.g.dart';
 part 'database_schema14_upgrade.dart';
+part 'database_schema15_upgrade.dart';
 
 /// 同步版本及其墓碑以 UTC 毫秒存储，保留权威时间在持久化往返中的精度。
 class MillisecondTimestampConverter extends TypeConverter<DateTime, int> {
@@ -355,12 +356,15 @@ class Transactions extends Table {
 /// 参与人统一引用成员 id(member_id)；真实/虚拟用户均以成员形态参与。
 @DataClassName('TransactionSplit', implementing: [TransactionSplitSnapshot])
 class TransactionSplits extends Table {
-  /// 本地自增行标识(纯本地,不参与契约;契约内 splits 以交易内嵌数组传输,无独立 id)。
+  /// 本地自增行标识(纯本地,不参与契约;契约内的分摊身份使用 split_id)。
   IntColumn get id => integer().autoIncrement()();
 
   /// 所属交易 UUID;交易删除时级联清理。
   TextColumn get transactionId =>
       text().references(Transactions, #id, onDelete: KeyAction.cascade)();
+
+  /// 服务端分摊 UUID；本地新建且尚未同步的行写 null。
+  TextColumn get splitId => text().nullable()();
 
   /// 参与人成员 id:引用 ledger_members。
   TextColumn get memberId => text()();
@@ -1093,7 +1097,12 @@ class BackupState extends Table {
 }
 
 /// 活动数据库升级目标与备份恢复使用的结构版本。
-const currentSchemaVersion = 14;
+const currentSchemaVersion = 15;
+
+/// 结构 15 为分摊行新增的服务端 UUID 索引；首次建库与版本迁移共用同一定义。
+const transactionSplitsSplitIndexSql =
+    'CREATE INDEX idx_transaction_splits_split '
+    'ON transaction_splits (transaction_id, split_id)';
 
 /// 结构不完整的数据库拒绝打开，原文件和业务内容保持不变。
 const incompleteSchemaMessage = '本机数据库结构不完整，请先保留原文件并从备份恢复；当前数据未修改。';
@@ -1310,6 +1319,7 @@ class SesameDatabase extends _$SesameDatabase {
       'CREATE UNIQUE INDEX idx_transaction_splits_member '
       'ON transaction_splits (transaction_id, member_id);',
     );
+    await customStatement(transactionSplitsSplitIndexSql);
     await _createOpenConflictIndex();
   }
 

@@ -85,6 +85,7 @@ Future<Map<String, Map<String, Object?>>> prepareRecurringInitialStates(
     (byTransaction[split.transactionId] ??= []).add((
       memberId: split.memberId,
       amount: split.amount,
+      splitId: split.splitId,
     ));
   }
   final states = <String, Map<String, Object?>>{

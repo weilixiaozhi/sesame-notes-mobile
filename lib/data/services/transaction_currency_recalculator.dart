@@ -270,6 +270,8 @@ class TransactionCurrencyRecalculator {
     return [
       for (var i = 0; i < splits.length; i++)
         TransactionSplitInput(
+          // 金额换算不改变分摊身份。
+          id: splits[i].id,
           memberId: splits[i].memberId,
           amount: normalizeDecimal(normalized[i]),
         ),

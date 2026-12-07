@@ -30,61 +30,49 @@ const _cloudHistoryCacheTable = 'cloud_record_edit_histories';
 /// 结构 14 新增的备忘录图片表；13 及更早来源都不存在此表。
 const _memoMediaTable = 'memo_media';
 
-/// 活动库使用单一受支持的结构升级入口，备份读取独立禁止迁移。
+/// 结构 15 新增的服务端分摊 UUID 列；14 及更早来源都不存在此列。
+const _splitIdColumn = 'split_id';
+
+/// 指定来源版本需要移除的停用列；结构 12 起这些列已不存在。
+List<Map<String, List<_RetiredColumn>>> _retiredColumnsFor(int from) => [
+  if (from == 10) _schema10RemovedColumns,
+  if (from == 10 || from == 11) _schema11RemovedColumns,
+];
+
+/// 活动库使用单一受支持的结构升级入口；备份恢复用同一入口升级隔离副本，只读连接不迁移。
 extension _Schema14DatabaseUpgrade on SesameDatabase {
-  /// 来源校验、删列、缓存与图片表创建和版本提交共用事务，任何失败都恢复原结构和所有记录。
+  /// 来源校验、结构增量、版本提交和完整性核验共用事务，任何失败都恢复原结构和所有记录。
+  ///
+  /// 支持 10..14 来源：10..13 先补齐结构 14 的删列与建表，再由结构 15 步骤补分摊 UUID 列；
+  /// 14 直接执行结构 15 增量。
   Future<void> _upgradeDatabase(Migrator migrator, int from, int to) async {
     try {
-      if (from < 10 || from > 13 || to != currentSchemaVersion) {
+      if (from < 10 || from > 14 || to != currentSchemaVersion) {
         throw StateError('本机数据库版本不受支持，请保留原文件并使用受支持的版本处理；当前数据未修改。');
       }
       final hasRecoveryLogs = from == 10;
-      final createsCloudHistoryCache = from < 13;
-      final retiredColumns = [
-        if (from == 10) _schema10RemovedColumns,
-        if (from == 10 || from == 11) _schema11RemovedColumns,
-      ];
+      final retiredColumns = _retiredColumnsFor(from);
+      // 来源必须恰好是当前结构缺少这些表/列的状态，多余或缺失结构都拒绝。
+      final absentTables = {
+        if (from < 13) _cloudHistoryCacheTable,
+        if (from < 14) _memoMediaTable,
+      };
+      const absentColumns = {
+        'transaction_splits': {_splitIdColumn},
+      };
       await transaction(() async {
-        // 来源校验先按“待建表尚未创建”核对，避免合法旧库被新增表误判为缺表。
+        // 来源校验先按“待建表尚未创建、后续列尚未添加”核对，避免合法旧库被新增结构误判为缺表。
         await _requireColumnCleanupStructure(
           retiredColumns,
           hasRecoveryLogs,
-          absentTables: {
-            if (createsCloudHistoryCache) _cloudHistoryCacheTable,
-            _memoMediaTable,
-          },
+          absentTables: absentTables,
+          absentColumns: absentColumns,
         );
         await _requireColumnCleanupIntegrity();
 
-        // 原生 DROP COLUMN 保留行身份、其余字段、索引及触发器；依赖目标列的未知对象使事务失败。
-        for (final group in retiredColumns) {
-          for (final entry in group.entries) {
-            for (final (name, _, _, _) in entry.value) {
-              await customStatement(
-                'ALTER TABLE "${entry.key}" DROP COLUMN "$name"',
-              );
-            }
-          }
-        }
-        if (hasRecoveryLogs) await customStatement('DROP TABLE recovery_logs');
-
-        // 缓存表只承载可重新获取的云端历史，不影响任何既有业务行。
-        if (createsCloudHistoryCache) {
-          await migrator.createTable(cloudRecordEditHistories);
-          await customStatement(
-            'CREATE INDEX idx_cloud_record_edit_histories_record_id '
-            'ON cloud_record_edit_histories (record_id)',
-          );
-        }
-
-        // 图片字节随笔记保存在同一数据库，备份、恢复和账号域清理共用既有约束。
-        await migrator.createTable(memoMedia);
-        await customStatement(
-          'CREATE INDEX idx_memo_media_scope ON memo_media (scope_account_id,created_at,id)',
-        );
-        await customStatement(
-          'CREATE INDEX idx_memo_media_entry ON memo_media (entry_id)',
-        );
+        // 结构 14 的删列与建表先于结构 15 的增量执行，顺序决定最终结构的唯一形态。
+        if (from < 14) await _applySchema14Upgrade(migrator, from);
+        await _applySchema15Upgrade();
 
         await customStatement('PRAGMA user_version=$to');
         await _requireColumnCleanupStructure(const [], false);
@@ -105,11 +93,48 @@ extension _Schema14DatabaseUpgrade on SesameDatabase {
     }
   }
 
-  /// 核验全部表、列类型、空值、默认值和主键；来源只接受声明的待删列、待删表和待建表。
+  /// 10..13 -> 14 的结构增量：删除停用列、移除恢复日志、创建云端历史缓存与图片表。
+  Future<void> _applySchema14Upgrade(Migrator migrator, int from) async {
+    final hasRecoveryLogs = from == 10;
+    final retiredColumns = _retiredColumnsFor(from);
+
+    // 原生 DROP COLUMN 保留行身份、其余字段、索引及触发器；依赖目标列的未知对象使事务失败。
+    for (final group in retiredColumns) {
+      for (final entry in group.entries) {
+        for (final (name, _, _, _) in entry.value) {
+          await customStatement(
+            'ALTER TABLE "${entry.key}" DROP COLUMN "$name"',
+          );
+        }
+      }
+    }
+    if (hasRecoveryLogs) await customStatement('DROP TABLE recovery_logs');
+
+    // 缓存表只承载可重新获取的云端历史，不影响任何既有业务行。
+    if (from < 13) {
+      await migrator.createTable(cloudRecordEditHistories);
+      await customStatement(
+        'CREATE INDEX idx_cloud_record_edit_histories_record_id '
+        'ON cloud_record_edit_histories (record_id)',
+      );
+    }
+
+    // 图片字节随笔记保存在同一数据库，备份、恢复和账号域清理共用既有约束。
+    await migrator.createTable(memoMedia);
+    await customStatement(
+      'CREATE INDEX idx_memo_media_scope ON memo_media (scope_account_id,created_at,id)',
+    );
+    await customStatement(
+      'CREATE INDEX idx_memo_media_entry ON memo_media (entry_id)',
+    );
+  }
+
+  /// 核验全部表、列类型、空值、默认值和主键；来源只接受声明的待删列、待删表、待建表和后续新增列。
   Future<void> _requireColumnCleanupStructure(
     List<Map<String, List<_RetiredColumn>>> retiredColumns,
     bool hasRecoveryLogs, {
     Set<String> absentTables = const {},
+    Map<String, Set<String>> absentColumns = const {},
   }) async {
     try {
       final tables = (await customSelect(
@@ -132,8 +157,14 @@ extension _Schema14DatabaseUpgrade on SesameDatabase {
         final actual = {
           for (final column in columns) column.read<String>('name'): column,
         };
+        final absentForTable = absentColumns[name] ?? const <String>{};
+        // 后续版本新增的列在来源中必须不存在；来源结构不能提前携带目标列。
+        if (absentForTable.any(actual.containsKey)) {
+          throw StateError(incompleteSchemaMessage);
+        }
         final expectedNames = table.$columns
             .map((column) => column.$name)
+            .where((column) => !absentForTable.contains(column))
             .toSet();
         for (final group in retiredColumns) {
           for (final (column, type, notNull, defaultValue)
@@ -154,6 +185,8 @@ extension _Schema14DatabaseUpgrade on SesameDatabase {
           throw StateError(incompleteSchemaMessage);
         }
         for (final column in table.$columns) {
+          // 来源尚未添加的列已在上面确认不存在，不参与来源类型核验。
+          if (absentForTable.contains(column.$name)) continue;
           final stored = actual[column.$name]!;
           final context = GenerationContext.fromDb(
             this,

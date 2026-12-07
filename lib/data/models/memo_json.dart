@@ -3,6 +3,7 @@ import 'package:sesame_notes/utils/wire_timestamp.dart';
 import 'dart:convert';
 import 'package:crypto/crypto.dart';
 import 'memo.dart';
+import 'memo_fields.dart';
 
 String memoFingerprint(Object? value) {
   Object? canonical(Object? v) {
@@ -27,7 +28,13 @@ class MemoJsonBook {
     ...book.payload,
     'entries': [
       for (final e in entries)
-        {'source_entry_id': e.id, 'source_book_id': book.id, ...e.payload},
+        {
+          'source_entry_id': e.id,
+          'source_book_id': book.id,
+          ...e.payload,
+          // 字段 ID 只在本机与服务端之间使用，交换文件保持旧客户端的字段形状。
+          if (e.isCard) 'body': memoFieldsBodyForExport(e.body),
+        },
     ],
   };
 }

@@ -11,6 +11,7 @@ part 'post_ledgers_by_ledger_id_transactions_request_splits_inner.g.dart';
 /// PostLedgersByLedgerIdTransactionsRequestSplitsInner
 ///
 /// Properties:
+/// * [id]
 /// * [memberId]
 /// * [amount]
 @BuiltValue()
@@ -18,6 +19,9 @@ abstract class PostLedgersByLedgerIdTransactionsRequestSplitsInner
     implements
         Built<PostLedgersByLedgerIdTransactionsRequestSplitsInner,
             PostLedgersByLedgerIdTransactionsRequestSplitsInnerBuilder> {
+  @BuiltValueField(wireName: r'id')
+  String? get id;
+
   @BuiltValueField(wireName: r'member_id')
   String get memberId;
 
@@ -61,6 +65,13 @@ class _$PostLedgersByLedgerIdTransactionsRequestSplitsInnerSerializer
     PostLedgersByLedgerIdTransactionsRequestSplitsInner object, {
     FullType specifiedType = FullType.unspecified,
   }) sync* {
+    if (object.id != null) {
+      yield r'id';
+      yield serializers.serialize(
+        object.id,
+        specifiedType: const FullType(String),
+      );
+    }
     yield r'member_id';
     yield serializers.serialize(
       object.memberId,
@@ -96,6 +107,14 @@ class _$PostLedgersByLedgerIdTransactionsRequestSplitsInnerSerializer
       final key = serializedList[i] as String;
       final value = serializedList[i + 1];
       switch (key) {
+        case r'id':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType.nullable(String),
+          ) as String?;
+          if (valueDes == null) continue;
+          result.id = valueDes;
+          break;
         case r'member_id':
           final valueDes = serializers.deserialize(
             value,

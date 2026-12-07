@@ -17,7 +17,7 @@ const schemaTenFrozen =
 Future<void> createSchemaUpgradeDatabaseFixture(File file, int version) async {
   sql.Database? raw;
   try {
-    if (version != 10 && version != 11 && version != 12 && version != 13) {
+    if (version < 10 || version > 14) {
       throw ArgumentError.value(version, 'version', '无对应的数据库测试夹具');
     }
     final fixture =
@@ -50,7 +50,7 @@ Future<void> createSchemaUpgradeDatabaseFixture(File file, int version) async {
         );
       }
       raw.execute('UPDATE ledger_members SET updated_at=updated_at*1000');
-      if (version == 11 || version == 12 || version == 13) {
+      if (version >= 11) {
         // 用固定 DDL 构造已发布的版本 11，测试来源独立于当前迁移代码。
         for (final statement in [
           'ALTER TABLE ledgers DROP COLUMN origin_last_revision',
@@ -74,7 +74,7 @@ Future<void> createSchemaUpgradeDatabaseFixture(File file, int version) async {
           raw.execute(statement);
         }
       }
-      if (version == 13) {
+      if (version >= 13) {
         // 版本 13 新增可重建的云端历史缓存表。
         raw.execute(
           'CREATE TABLE cloud_record_edit_histories('
@@ -92,6 +92,29 @@ Future<void> createSchemaUpgradeDatabaseFixture(File file, int version) async {
         raw.execute(
           'CREATE INDEX idx_cloud_record_edit_histories_record_id '
           'ON cloud_record_edit_histories(record_id)',
+        );
+      }
+      if (version >= 14) {
+        // 版本 14 新增可重建的备忘录图片表，业务行不依赖该表。
+        raw.execute(
+          'CREATE TABLE memo_media('
+          'id TEXT NOT NULL,'
+          'scope_account_id TEXT NULL,'
+          'entry_id TEXT NULL,'
+          'mime TEXT NOT NULL,'
+          'byte_size INTEGER NOT NULL,'
+          'sha256 TEXT NOT NULL,'
+          'bytes BLOB NOT NULL,'
+          'upload_state TEXT NOT NULL,'
+          'created_at INTEGER NOT NULL,'
+          'PRIMARY KEY(id))',
+        );
+        raw.execute(
+          'CREATE INDEX idx_memo_media_scope '
+          'ON memo_media(scope_account_id,created_at,id)',
+        );
+        raw.execute(
+          'CREATE INDEX idx_memo_media_entry ON memo_media(entry_id)',
         );
       }
       raw.execute('PRAGMA user_version=$version');
@@ -423,7 +446,7 @@ String databaseSnapshot(sql.Database raw) {
   }
 }
 
-/// 预期只移除明确停用的列，其余所有字段与原始字节保持一致。
+/// 预期只移除明确停用的列，并补齐后续版本新增的可空列，其余字段与原始字节保持一致。
 Map<String, List<Map<String, Object?>>> expectedUpgradedRows(
   Map<String, List<Map<String, Object?>>> source,
 ) {
@@ -450,9 +473,10 @@ Map<String, List<Map<String, Object?>>> expectedUpgradedRows(
                 for (final field in row.entries)
                   if (removedColumns[entry.key]?.contains(field.key) != true)
                     field.key: field.value,
+                // 结构 15 新增的可空列在既有行上全部为空；图片表与缓存表升级后存在且为空。
+                if (entry.key == 'transaction_splits') 'split_id': null,
               },
         ],
-    // 结构 13 新增的云端历史缓存表在升级后存在且为空；结构 14 新增图片表。
     'cloud_record_edit_histories': <Map<String, Object?>>[],
     'memo_media': <Map<String, Object?>>[],
   };

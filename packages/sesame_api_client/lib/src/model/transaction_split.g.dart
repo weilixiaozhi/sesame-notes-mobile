@@ -10,13 +10,15 @@ class _$TransactionSplit extends TransactionSplit {
   @override
   final String memberId;
   @override
+  final String? id;
+  @override
   final String amount;
 
   factory _$TransactionSplit(
           [void Function(TransactionSplitBuilder)? updates]) =>
       (TransactionSplitBuilder()..update(updates))._build();
 
-  _$TransactionSplit._({required this.memberId, required this.amount})
+  _$TransactionSplit._({required this.memberId, this.id, required this.amount})
       : super._();
   @override
   TransactionSplit rebuild(void Function(TransactionSplitBuilder) updates) =>
@@ -31,6 +33,7 @@ class _$TransactionSplit extends TransactionSplit {
     if (identical(other, this)) return true;
     return other is TransactionSplit &&
         memberId == other.memberId &&
+        id == other.id &&
         amount == other.amount;
   }
 
@@ -38,6 +41,7 @@ class _$TransactionSplit extends TransactionSplit {
   int get hashCode {
     var _$hash = 0;
     _$hash = $jc(_$hash, memberId.hashCode);
+    _$hash = $jc(_$hash, id.hashCode);
     _$hash = $jc(_$hash, amount.hashCode);
     _$hash = $jf(_$hash);
     return _$hash;
@@ -47,6 +51,7 @@ class _$TransactionSplit extends TransactionSplit {
   String toString() {
     return (newBuiltValueToStringHelper(r'TransactionSplit')
           ..add('memberId', memberId)
+          ..add('id', id)
           ..add('amount', amount))
         .toString();
   }
@@ -60,6 +65,10 @@ class TransactionSplitBuilder
   String? get memberId => _$this._memberId;
   set memberId(String? memberId) => _$this._memberId = memberId;
 
+  String? _id;
+  String? get id => _$this._id;
+  set id(String? id) => _$this._id = id;
+
   String? _amount;
   String? get amount => _$this._amount;
   set amount(String? amount) => _$this._amount = amount;
@@ -72,6 +81,7 @@ class TransactionSplitBuilder
     final $v = _$v;
     if ($v != null) {
       _memberId = $v.memberId;
+      _id = $v.id;
       _amount = $v.amount;
       _$v = null;
     }
@@ -96,6 +106,7 @@ class TransactionSplitBuilder
         _$TransactionSplit._(
           memberId: BuiltValueNullFieldError.checkNotNull(
               memberId, r'TransactionSplit', 'memberId'),
+          id: id,
           amount: BuiltValueNullFieldError.checkNotNull(
               amount, r'TransactionSplit', 'amount'),
         );

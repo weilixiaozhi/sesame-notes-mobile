@@ -9,6 +9,8 @@ part of 'post_ledgers_by_ledger_id_transactions_request_splits_inner.dart';
 class _$PostLedgersByLedgerIdTransactionsRequestSplitsInner
     extends PostLedgersByLedgerIdTransactionsRequestSplitsInner {
   @override
+  final String? id;
+  @override
   final String memberId;
   @override
   final String amount;
@@ -22,7 +24,7 @@ class _$PostLedgersByLedgerIdTransactionsRequestSplitsInner
           ._build();
 
   _$PostLedgersByLedgerIdTransactionsRequestSplitsInner._(
-      {required this.memberId, required this.amount})
+      {this.id, required this.memberId, required this.amount})
       : super._();
   @override
   PostLedgersByLedgerIdTransactionsRequestSplitsInner rebuild(
@@ -40,6 +42,7 @@ class _$PostLedgersByLedgerIdTransactionsRequestSplitsInner
   bool operator ==(Object other) {
     if (identical(other, this)) return true;
     return other is PostLedgersByLedgerIdTransactionsRequestSplitsInner &&
+        id == other.id &&
         memberId == other.memberId &&
         amount == other.amount;
   }
@@ -47,6 +50,7 @@ class _$PostLedgersByLedgerIdTransactionsRequestSplitsInner
   @override
   int get hashCode {
     var _$hash = 0;
+    _$hash = $jc(_$hash, id.hashCode);
     _$hash = $jc(_$hash, memberId.hashCode);
     _$hash = $jc(_$hash, amount.hashCode);
     _$hash = $jf(_$hash);
@@ -57,6 +61,7 @@ class _$PostLedgersByLedgerIdTransactionsRequestSplitsInner
   String toString() {
     return (newBuiltValueToStringHelper(
             r'PostLedgersByLedgerIdTransactionsRequestSplitsInner')
+          ..add('id', id)
           ..add('memberId', memberId)
           ..add('amount', amount))
         .toString();
@@ -68,6 +73,10 @@ class PostLedgersByLedgerIdTransactionsRequestSplitsInnerBuilder
         Builder<PostLedgersByLedgerIdTransactionsRequestSplitsInner,
             PostLedgersByLedgerIdTransactionsRequestSplitsInnerBuilder> {
   _$PostLedgersByLedgerIdTransactionsRequestSplitsInner? _$v;
+
+  String? _id;
+  String? get id => _$this._id;
+  set id(String? id) => _$this._id = id;
 
   String? _memberId;
   String? get memberId => _$this._memberId;
@@ -84,6 +93,7 @@ class PostLedgersByLedgerIdTransactionsRequestSplitsInnerBuilder
   PostLedgersByLedgerIdTransactionsRequestSplitsInnerBuilder get _$this {
     final $v = _$v;
     if ($v != null) {
+      _id = $v.id;
       _memberId = $v.memberId;
       _amount = $v.amount;
       _$v = null;
@@ -109,6 +119,7 @@ class PostLedgersByLedgerIdTransactionsRequestSplitsInnerBuilder
   _$PostLedgersByLedgerIdTransactionsRequestSplitsInner _build() {
     final _$result = _$v ??
         _$PostLedgersByLedgerIdTransactionsRequestSplitsInner._(
+          id: id,
           memberId: BuiltValueNullFieldError.checkNotNull(
               memberId,
               r'PostLedgersByLedgerIdTransactionsRequestSplitsInner',

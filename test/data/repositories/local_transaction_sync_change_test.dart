@@ -307,10 +307,29 @@ void main() {
     expect(cloudChanges.single.action, 'upsert');
     final payload =
         jsonDecode(cloudChanges.single.payload) as Map<String, dynamic>;
-    expect(payload['splits'], [
-      {'member_id': 'member-a', 'amount': '60'},
-      {'member_id': 'member-b', 'amount': '40'},
+    final payloadSplits = (payload['splits'] as List)
+        .cast<Map<String, dynamic>>();
+    expect(payloadSplits.map((split) => split['member_id']), [
+      'member-a',
+      'member-b',
     ]);
+    expect(payloadSplits.map((split) => split['amount']), ['60', '40']);
+    expect(
+      payloadSplits.every(
+        (split) => split['id'] is String && (split['id'] as String).isNotEmpty,
+      ),
+      isTrue,
+      reason: '本地新分摊行先生成稳定 id 再上报',
+    );
+    final storedSplits = await repo.getTransactionSplits(cloudTxId);
+    expect(
+      {for (final split in storedSplits) split.memberId: split.splitId},
+      {
+        for (final split in payloadSplits)
+          split['member_id'] as String: split['id'] as String,
+      },
+      reason: '本地落库的 split id 与上报载荷一致',
+    );
 
     final localTxId = await repo.addTransaction(
       ledgerId: localLedgerId,

@@ -7,6 +7,7 @@ import 'package:sesame_api_client/sesame_api_client.dart' hide Error;
 import 'package:uuid/uuid.dart';
 
 import 'package:sesame_notes/infrastructure/api/api_interceptors.dart';
+import 'package:sesame_notes/infrastructure/api/client_level.dart';
 import 'package:sesame_notes/infrastructure/account/auth_service.dart';
 import 'package:sesame_notes/infrastructure/account/auth_session.dart';
 import 'package:sesame_notes/infrastructure/api/cloud_connection.dart';
@@ -48,6 +49,8 @@ final apiClientProvider = Provider<SesameApiClient>((ref) {
       connectTimeout: const Duration(seconds: 5),
       receiveTimeout: const Duration(seconds: 3),
       sendTimeout: requestDeadline,
+      // 能力级别随每个请求统一发送，认证、刷新与同步请求共用同一入口。
+      headers: {clientLevelHeader: '$currentClientLevel'},
     ),
   );
   ref.onDispose(() {

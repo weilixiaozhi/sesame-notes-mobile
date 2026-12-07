@@ -917,7 +917,7 @@ class LocalLedgerRepository {
                 deletedAt: d.Value(tx.deletedAt),
               ),
             );
-        // 复制 AA 指定分摊行:参与人成员引用按映射重写。
+        // 复制 AA 指定分摊行:参与人成员引用按映射重写，稳定标识随备份恢复。
         final srcSplits = await (src.select(
           src.transactionSplits,
         )..where((s) => s.transactionId.equals(tx.id))).get();
@@ -928,6 +928,7 @@ class LocalLedgerRepository {
               srcSplits.map(
                 (s) => TransactionSplitsCompanion.insert(
                   transactionId: newTxId,
+                  splitId: d.Value(s.splitId),
                   memberId: remap(s.memberId)!,
                   amount: s.amount,
                 ),

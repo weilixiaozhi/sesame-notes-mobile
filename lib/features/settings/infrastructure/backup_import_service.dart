@@ -140,7 +140,9 @@ class BackupApplyReport {
   final Map<String, String> fitnessSpaceResults;
 }
 
-/// 生成的财务 SQL 只作映射；物理只读连接与禁止迁移双重保护源文件。
+/// 生成的财务 SQL 只作映射；物理只读连接与禁止迁移双重保护备份源文件。
+///
+/// 旧结构备份的提取副本会先经同一迁移入口补齐当前结构，这里只读取补齐后的副本。
 class _ReadOnlyBackupDatabase extends SesameDatabase {
   bool _closed = false;
   _ReadOnlyBackupDatabase(File file)
@@ -177,6 +179,17 @@ class _ReadOnlyBackupDatabase extends SesameDatabase {
   );
 }
 
+/// 旧结构备份的隔离副本按活动库同一迁移入口补齐当前结构；原始备份文件不受影响。
+Future<void> _upgradeIsolatedBackup(File file) async {
+  final db = SesameDatabase.withExecutor(NativeDatabase(file));
+  try {
+    // 首次查询触发 drift 迁移，失败时迁移事务回滚并由打开备份的调用方归为损坏备份。
+    await db.customSelect('SELECT 1').get();
+  } finally {
+    await db.close();
+  }
+}
+
 /// RecoverySession：内存态恢复隔离区。
 ///
 /// 备份 SQLite 提取到独立临时文件，
@@ -200,7 +213,7 @@ class RecoverySession {
   /// 提取后的 SQLite 备份体（临时文件，位于应用临时目录）。
   final File extractedSqliteFile;
 
-  /// 备份体 drift 句柄（复制阶段读取源；schema 已校验一致，打开不迁移）。
+  /// 备份体 drift 句柄（复制阶段读取源；旧结构副本已补齐当前增量结构，打开不迁移）。
   final SesameDatabase sourceDb;
 
   /// 只读预览仓库（零写入）。
@@ -276,10 +289,10 @@ class BackupImportService {
     );
   }
 
-  /// 打开备份：解析 .snbak 明文分帧，校验 Manifest 与当前 schema，
+  /// 打开备份：解析 .snbak 明文分帧，校验 Manifest 与备份结构，
   /// 再把 SQLite 提取到临时隔离区构建只读 RecoverySession。
   ///
-  /// 备份无加密，任何设备可直接打开；结构版本取当前应用的统一声明。
+  /// 备份无加密，任何设备可直接打开；旧结构副本在隔离区补齐当前增量结构后按当前模型读取。
   Future<RecoverySession> openBackup({required File backupFile}) =>
       LocalBackupService.withBackupFileRead(
         backupFile,
@@ -315,11 +328,17 @@ class BackupImportService {
 
       BackupRecoveryRepository? recoveryRepository;
       try {
-        // 只读校验业务类型后才建立恢复会话，外部文件必须符合当前数据规则。
+        // 先按清单声明的结构只读校验业务类型，校验通过前不改写提取副本。
         recoveryRepository = await BackupRecoveryRepository.openAndValidate(
           extracted.path,
           manifest,
         );
+        // 旧结构副本补齐当前增量结构后，恢复读取才能访问新增列；原始备份文件保持只读。
+        if (manifest.dbSchemaVersion < currentSchemaVersion) {
+          recoveryRepository.close();
+          await _upgradeIsolatedBackup(extracted);
+          recoveryRepository = BackupRecoveryRepository.open(extracted.path);
+        }
         final sourceDb = _ReadOnlyBackupDatabase(extracted);
         return RecoverySession(
           backupFile: backupFile,

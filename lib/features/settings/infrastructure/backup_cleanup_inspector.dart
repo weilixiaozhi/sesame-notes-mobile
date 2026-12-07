@@ -201,7 +201,7 @@ class BackupCleanupInspector {
           await _sqliteVersion(body, frame.sqliteOffset) != schema) {
         throw const FormatException('备份结构版本无法确认');
       }
-      // 当前结构与上一版结构都能进入恢复流程；只有更早结构走历史文件核验。
+      // 当前结构与仍在恢复窗口内的旧结构都能进入恢复流程；只有更早结构走历史文件核验。
       final restorable = supportsBackupSchema(schema);
       if (restorable) {
         await _validateCurrent(body);
