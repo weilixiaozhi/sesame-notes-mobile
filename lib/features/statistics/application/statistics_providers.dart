@@ -1,5 +1,4 @@
 import 'package:sesame_notes/shared/providers/accounting_repositories.dart';
-import 'package:sesame_notes/core/clock/local_clock.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sesame_notes/shared/providers/database_signals.dart';
 import 'package:sesame_notes/shared/providers/ledger_selection_providers.dart';
@@ -46,62 +45,6 @@ final monthlyTotalsProvider = FutureProvider.family
         link.close();
       }
     }, retry: (_, _) => null);
-
-// 统计：今日支出最近值（避免 loading 闪烁）
-final lastTodayExpenseProvider = NotifierProvider.autoDispose
-    .family<SimpleStateNotifier<double?>, double?, String>(
-      (ledgerId) => SimpleStateNotifier((ref) => null),
-    );
-
-// 统计：今日支出（本地时区自然日，全局仅支出模式）
-// 当地日期变化时重新计算，页面跨夜停留也不会沿用昨天的金额。
-// 首页「本月支出汇总卡」的「今日」列。
-final todayExpenseProvider = FutureProvider.family.autoDispose<double, String>((
-  ref,
-  ledgerId,
-) async {
-  final repo = ref.watch(statisticsDataAccessProvider);
-  final today = ref.watch(localTodayProvider);
-  // 依赖统一数据变更信号触发刷新（与 monthlyTotals 同一信号源）。
-  ref.watch(accountingDataChangeSignalProvider);
-  final link = ref.keepAlive();
-  try {
-    final expense = await repo.todayExpense(ledgerId: ledgerId, now: today);
-    if (ref.mounted) {
-      ref.read(lastTodayExpenseProvider(ledgerId).notifier).set(expense);
-    }
-    return expense;
-  } finally {
-    link.close();
-  }
-}, retry: (_, _) => null);
-
-// 统计：本周支出最近值（避免 loading 闪烁）
-final lastWeekExpenseProvider = NotifierProvider.autoDispose
-    .family<SimpleStateNotifier<double?>, double?, String>(
-      (ledgerId) => SimpleStateNotifier((ref) => null),
-    );
-
-// 统计：本周支出（周一为起始的自然周，全局仅支出模式）
-// 首页「本月支出汇总卡」的「本周」列。
-final weekExpenseProvider = FutureProvider.family.autoDispose<double, String>((
-  ref,
-  ledgerId,
-) async {
-  final repo = ref.watch(statisticsDataAccessProvider);
-  final today = ref.watch(localTodayProvider);
-  ref.watch(accountingDataChangeSignalProvider);
-  final link = ref.keepAlive();
-  try {
-    final expense = await repo.weekExpense(ledgerId: ledgerId, now: today);
-    if (ref.mounted) {
-      ref.read(lastWeekExpenseProvider(ledgerId).notifier).set(expense);
-    }
-    return expense;
-  } finally {
-    link.close();
-  }
-}, retry: (_, _) => null);
 
 // ---------- 统计页（AnalyticsPage）专用 provider ----------
 

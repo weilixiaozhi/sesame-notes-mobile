@@ -26,7 +26,6 @@ import 'package:sesame_notes/theme/dimens.dart';
 import 'package:sesame_notes/shared/widgets/widgets.dart';
 import 'package:sesame_notes/theme/colors.dart';
 import 'package:sesame_notes/theme/typography.dart';
-import 'widgets/home_expense_trend.dart';
 import 'widgets/home_money_hero.dart';
 import 'package:sesame_notes/shared/widgets/app_pull_to_refresh.dart';
 import 'package:sesame_notes/shared/widgets/skeleton.dart'
@@ -44,11 +43,10 @@ import 'package:sesame_notes/theme/icons/app_icons.dart';
 import 'package:sesame_notes/shared/providers/sync_issues_provider.dart';
 import 'package:sesame_notes/data/models/sync_issue.dart';
 
-/// 记账明细页：账期、汇总、趋势和每日账单共用纵向滚动区域。
+/// 记账明细页：账期汇总与每日账单共用纵向滚动区域。
 class HomePage extends ConsumerStatefulWidget {
-  /// 当前本与导航由业务壳提供，正文保留账期和统计入口。
-  const HomePage({super.key, this.onViewAnalytics});
-  final VoidCallback? onViewAnalytics;
+  /// 当前本与导航由业务壳提供，正文保留账期与汇总。
+  const HomePage({super.key});
 
   /// 创建首页状态，刷新与账期选择互相独立。
   @override
@@ -272,35 +270,24 @@ class _HomePageState extends ConsumerState<HomePage> {
           ],
         ),
         _HeaderSummary(month: month),
-        const SizedBox(height: AppDimens.p16),
-        if (ledger != null)
-          HomeExpenseTrend(
-            month: month,
-            onViewAnalytics: widget.onViewAnalytics,
-          ),
-        const SizedBox(height: AppDimens.p20),
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                l10n.homeMonthlyBills(month.month.toString()),
-                style: AppTextTokens.strongTitle(context),
-              ),
+        // 分摊统计入口仅对开启分摊的账本展示，账单明细紧随其后。
+        if (ledger?.aaEnabled == true) ...[
+          const SizedBox(height: AppDimens.p12),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              onPressed: () => _openAaStatistics(ledger!.id),
+              icon: const Icon(AppIcons.pieChart, size: AppDimens.icon16),
+              label: Text(l10n.ledgerAaStatisticsEntry),
             ),
-            if (ledger?.aaEnabled == true)
-              TextButton.icon(
-                onPressed: () => _openAaStatistics(ledger!.id),
-                icon: const Icon(AppIcons.pieChart, size: AppDimens.icon16),
-                label: Text(l10n.ledgerAaStatisticsEntry),
-              ),
-          ],
-        ),
-        SizedBox(height: AppTokens.listGroupHeadingGap(context)),
+          ),
+        ],
+        const SizedBox(height: AppDimens.p20),
       ],
     );
   }
 
-  /// 开启分摊的账本可从账单标题旁进入独立统计页。
+  /// 开启分摊的账本可进入独立统计页。
   Future<void> _openAaStatistics(String ledgerId) async {
     try {
       await context.pushNamed(Routes.aaStatistics, extra: ledgerId);
@@ -421,14 +408,14 @@ class _HomePageState extends ConsumerState<HomePage> {
   }
 }
 
-/// 账期金额为主视觉，今日与本周以两个独立数值区域展示。
+/// 账期金额为主视觉，只展示当前账期的支出合计。
 class _HeaderSummary extends ConsumerWidget {
-  /// 月度汇总仍使用既有统计来源，今日和本周保持原本的日期语义。
+  /// 月度汇总使用既有统计来源，币种始终使用当前账本本位币。
   const _HeaderSummary({required this.month});
 
   final DateTime month;
 
-  /// 汇总缓存避免刷新期间归零，币种始终使用当前账本本位币。
+  /// 汇总缓存避免刷新期间归零，读取失败时保留可重试入口。
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
@@ -441,39 +428,13 @@ class _HeaderSummary extends ConsumerWidget {
     final monthly = ref.watch(monthlyTotalsProvider(params));
     final monthCache = ref.watch(lastMonthlyTotalsProvider(params));
     final monthValue = monthly.value ?? monthCache;
-    final today = ref.watch(todayExpenseProvider(ledgerId));
-    final todayCache = ref.watch(lastTodayExpenseProvider(ledgerId));
-    final todayValue = today.value ?? todayCache;
-    final week = ref.watch(weekExpenseProvider(ledgerId));
-    final weekCache = ref.watch(lastWeekExpenseProvider(ledgerId));
-    final weekValue = week.value ?? weekCache;
-    final failed =
-        monthly.hasError || (current && (today.hasError || week.hasError));
-    final cachedFailure =
-        (monthly.hasError && monthValue != null) ||
-        (current && today.hasError && todayValue != null) ||
-        (current && week.hasError && weekValue != null);
-    final retrying =
-        (monthly.hasError && monthly.isLoading) ||
-        (current && today.hasError && today.isLoading) ||
-        (current && week.hasError && week.isLoading);
+    final cachedFailure = monthly.hasError && monthValue != null;
     // 只在新错误到达时记录原因，普通重建不重复输出同一条异常。
-    for (final (label, provider) in [
-      ('账期', monthlyTotalsProvider(params)),
-      ('今日', todayExpenseProvider(ledgerId)),
-      ('本周', weekExpenseProvider(ledgerId)),
-    ]) {
-      ref.listen(provider, (previous, next) {
-        if (next.hasError && !next.isLoading && previous?.error != next.error) {
-          logger.error(
-            'HomeSummary',
-            '$label支出读取失败',
-            next.error,
-            next.stackTrace,
-          );
-        }
-      });
-    }
+    ref.listen(monthlyTotalsProvider(params), (previous, next) {
+      if (next.hasError && !next.isLoading && previous?.error != next.error) {
+        logger.error('HomeSummary', '账期支出读取失败', next.error, next.stackTrace);
+      }
+    });
     return Column(
       key: const ValueKey('home-expense-summary'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -492,7 +453,7 @@ class _HeaderSummary extends ConsumerWidget {
                 ? l10n.homeMonthExpense
                 : l10n.homeMonthExpenseOf(month.month.toString()),
           ),
-        if (failed)
+        if (monthly.hasError)
           Row(
             children: [
               Expanded(
@@ -505,81 +466,16 @@ class _HeaderSummary extends ConsumerWidget {
               ),
               TextButton(
                 key: const ValueKey('home-summary-retry'),
-                onPressed: retrying
+                onPressed: monthly.isLoading
                     ? null
-                    : () {
-                        // 只重查失败的汇总，不触发同步、补折算或修改其他统计口径。
-                        if (monthly.hasError) {
-                          ref.invalidate(monthlyTotalsProvider(params));
-                        }
-                        if (current && today.hasError) {
-                          ref.invalidate(todayExpenseProvider(ledgerId));
-                        }
-                        if (current && week.hasError) {
-                          ref.invalidate(weekExpenseProvider(ledgerId));
-                        }
-                      },
+                    : () => ref.invalidate(monthlyTotalsProvider(params)),
                 child: Text(l10n.commonRetry),
               ),
             ],
           ),
-        const SizedBox(height: AppDimens.p20),
-        Container(
-          padding: const EdgeInsets.all(AppDimens.p16),
-          decoration: AppTokens.cardDecoration(context),
-          child: IntrinsicHeight(
-            child: Row(
-              children: [
-                _smallTotal(
-                  context,
-                  l10n.homeTodayExpense,
-                  current ? todayValue : null,
-                  currency,
-                ),
-                VerticalDivider(
-                  width: AppDimens.p32,
-                  color: AppTokens.divider(context),
-                ),
-                _smallTotal(
-                  context,
-                  l10n.homeWeekExpense,
-                  current ? weekValue : null,
-                  currency,
-                ),
-              ],
-            ),
-          ),
-        ),
       ],
     );
   }
-
-  /// 数字超长时缩放完整展示，历史月份的当前日周数值沿用占位语义。
-  Widget _smallTotal(
-    BuildContext context,
-    String title,
-    double? value,
-    String currency,
-  ) => Expanded(
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(title, style: AppTextTokens.label(context)),
-        const SizedBox(height: AppDimens.p8),
-        if (value == null)
-          Text('—', style: AppTextTokens.strongTitle(context))
-        else
-          AmountText(
-            value: value,
-            currencyCode: currency,
-            showCurrency: true,
-            signed: false,
-            scaleDown: true,
-            style: AppTextTokens.strongTitle(context),
-          ),
-      ],
-    ),
-  );
 }
 
 /// 单月页：单月交易 stream + 骨架屏。

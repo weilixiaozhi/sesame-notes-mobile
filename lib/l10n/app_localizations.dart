@@ -484,18 +484,6 @@ abstract class AppLocalizations {
   /// **'Back to current month'**
   String get homeBackToCurrentMonth;
 
-  /// No description provided for @homeTodayExpense.
-  ///
-  /// In en, this message translates to:
-  /// **'Today'**
-  String get homeTodayExpense;
-
-  /// No description provided for @homeWeekExpense.
-  ///
-  /// In en, this message translates to:
-  /// **'This week'**
-  String get homeWeekExpense;
-
   /// No description provided for @homeMonthExpense.
   ///
   /// In en, this message translates to:
@@ -8114,23 +8102,11 @@ abstract class AppLocalizations {
   /// **'Notes'**
   String get shellMemoNotes;
 
-  /// No description provided for @homeViewAnalytics.
-  ///
-  /// In en, this message translates to:
-  /// **'View analytics'**
-  String get homeViewAnalytics;
-
   /// No description provided for @shellFitnessPlans.
   ///
   /// In en, this message translates to:
   /// **'Plans'**
   String get shellFitnessPlans;
-
-  /// No description provided for @homeMonthlyBills.
-  ///
-  /// In en, this message translates to:
-  /// **'{month} transactions'**
-  String homeMonthlyBills(String month);
 
   /// No description provided for @shellMoney.
   ///
@@ -8155,12 +8131,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Switch book'**
   String get shellChooseBook;
-
-  /// No description provided for @homeDailyExpenseTrend.
-  ///
-  /// In en, this message translates to:
-  /// **'Daily expenses'**
-  String get homeDailyExpenseTrend;
 
   /// No description provided for @shellChooseSpace.
   ///

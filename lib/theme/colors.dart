@@ -26,10 +26,6 @@ class AppTokens {
   static bool listGroupsUseCards(BuildContext context) =>
       visual(context).listGroupsUseCards;
 
-  /// 分组标题与列表之间的留白，与列表表面共用当前皮肤配置。
-  static double listGroupHeadingGap(BuildContext context) =>
-      visual(context).listGroupHeadingGap;
-
   /// 普通内容卡片圆角。
   static double cardRadius(BuildContext context) =>
       visual(context).radius(AppThemeRadius.card);

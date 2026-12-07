@@ -98,8 +98,6 @@
   "homeSelectBillMonth": "Select month",
   "homePickerHint": "Swipe up or down to pick",
   "homeBackToCurrentMonth": "Back to current month",
-  "homeTodayExpense": "Today",
-  "homeWeekExpense": "This week",
   "homeMonthExpense": "This month",
   "homeDetailCategory": "Category",
   "homeDetailDate": "Date",
@@ -2068,23 +2066,13 @@
   "shellAddMemo": "Write a note",
   "shellFitnessTraining": "Training",
   "shellMemoNotes": "Notes",
-  "homeViewAnalytics": "View analytics",
   "shellFitnessPlans": "Plans",
-  "homeMonthlyBills": "{month} transactions",
   "shellMoney": "Money",
   "shellDays": "Days",
   "shellFitness": "Fitness",
   "shellChooseBook": "Switch book",
-  "homeDailyExpenseTrend": "Daily expenses",
   "shellChooseSpace": "Switch space",
   "welcomeDomainsTitle": "Make room for everyday life",
-  "@homeMonthlyBills": {
-    "placeholders": {
-      "month": {
-        "type": "String"
-      }
-    }
-  },
   "appearanceThemeJournal": "Warm journal",
   "appearanceThemeClassicDescription": "Brand blue and soft corners",
   "appearanceThemeMinimal": "Minimal list",

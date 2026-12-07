@@ -173,26 +173,6 @@ void main() {
   });
 
   group('时间序列聚合', () {
-    test('totalsByDay 全区间连续（无数据日补 0）', () async {
-      final lid = await seedLedger();
-      await repo.addTransaction(
-        ledgerId: lid,
-        type: 'expense',
-        amount: '10.00',
-        happenedAt: DateTime(2026, 6, 10, 12),
-      );
-      final rows = await stats.totalsByDay(
-        ledgerId: lid,
-        type: 'expense',
-        start: DateTime(2026, 6, 9),
-        end: DateTime(2026, 6, 12),
-      );
-      expect(rows, hasLength(3));
-      expect(rows[0].total, 0.0);
-      expect(rows[1].total, 10.0);
-      expect(rows[2].total, 0.0);
-    });
-
     test('年图按自定义月起始日分账期', () async {
       final lid = await seedLedger(monthStartDay: 15);
       // 6/10 属于 5/15-6/14 账期（5 月标签）
@@ -295,17 +275,16 @@ void main() {
       expect(await stats.hasAnyExpenseTx(ledgerId: lid), isTrue);
     });
 
-    test('totalsInRange / monthlyTotals / today / week / year', () async {
+    test('totalsInRange / monthlyTotals / year', () async {
       final lid = await seedLedger();
-      // 今日
-      final now = DateTime(2026, 7, 8, 15);
+      // 本月内（7/8）
       await repo.addTransaction(
         ledgerId: lid,
         type: 'expense',
         amount: '11.00',
-        happenedAt: now,
+        happenedAt: DateTime(2026, 7, 8, 15),
       );
-      // 本周一（7/6 周一）
+      // 本月内（7/6）
       await repo.addTransaction(
         ledgerId: lid,
         type: 'expense',
@@ -327,12 +306,6 @@ void main() {
         happenedAt: DateTime(2025, 7, 1),
       );
 
-      expect(await stats.todayExpense(ledgerId: lid, now: now), 11.0);
-      expect(
-        await stats.weekExpense(ledgerId: lid, now: now),
-        33.0,
-        reason: '本周 = 周一 22 + 今日 11',
-      );
       expect(
         await stats.monthlyTotals(ledgerId: lid, month: DateTime(2026, 7)),
         66.0,

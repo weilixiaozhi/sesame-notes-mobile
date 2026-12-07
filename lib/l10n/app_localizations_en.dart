@@ -217,12 +217,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get homeBackToCurrentMonth => 'Back to current month';
 
   @override
-  String get homeTodayExpense => 'Today';
-
-  @override
-  String get homeWeekExpense => 'This week';
-
-  @override
   String get homeMonthExpense => 'This month';
 
   @override
@@ -4456,15 +4450,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get shellMemoNotes => 'Notes';
 
   @override
-  String get homeViewAnalytics => 'View analytics';
-
-  @override
   String get shellFitnessPlans => 'Plans';
-
-  @override
-  String homeMonthlyBills(String month) {
-    return '$month transactions';
-  }
 
   @override
   String get shellMoney => 'Money';
@@ -4477,9 +4463,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get shellChooseBook => 'Switch book';
-
-  @override
-  String get homeDailyExpenseTrend => 'Daily expenses';
 
   @override
   String get shellChooseSpace => 'Switch space';

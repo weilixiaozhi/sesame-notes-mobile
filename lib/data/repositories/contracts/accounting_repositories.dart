@@ -421,20 +421,6 @@ abstract interface class StatisticsRepository {
   /// 统计与分摊查询所需的renameMember能力。
   Future<void> renameMember({required String id, required String name});
 
-  /// 统计与分摊查询所需的todayExpense能力。
-  Future<double> todayExpense({
-    required String ledgerId,
-    required DateTime now,
-  });
-
-  /// 统计与分摊查询所需的totalsByDay能力。
-  Future<List<({DateTime day, double total})>> totalsByDay({
-    required String ledgerId,
-    required String type,
-    required DateTime start,
-    required DateTime end,
-  });
-
   /// 统计与分摊查询所需的watchExcludedAaTransactions能力。
   Stream<List<({TransactionSnapshot t, CategorySnapshot? category})>>
   watchExcludedAaTransactions(String ledgerId);
@@ -452,9 +438,6 @@ abstract interface class StatisticsRepository {
     required String ledgerId,
     required String memberId,
   });
-
-  /// 统计与分摊查询所需的weekExpense能力。
-  Future<double> weekExpense({required String ledgerId, required DateTime now});
 }
 
 /// 记账、周期与汇率的最小数据能力，不能通过此接口访问其他仓储操作。

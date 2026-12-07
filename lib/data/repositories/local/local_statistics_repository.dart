@@ -11,7 +11,6 @@ import 'package:sesame_notes/data/repositories/support/ledger_category_catalog.d
 import 'package:sesame_notes/data/repositories/support/category_scope.dart';
 import 'package:sesame_notes/core/logging/logger_service.dart';
 import 'package:sesame_notes/utils/date/month_range.dart';
-import 'package:sesame_notes/utils/date/week_math.dart';
 
 /// 详情页一次订阅所需的本机历史与云端缓存历史。
 typedef EditHistoryRows = ({
@@ -242,61 +241,6 @@ class LocalStatisticsRepository {
     }
   }
 
-  /// 趋势只读取日期与金额，按当地日历补齐空白日期。
-  Future<List<({DateTime day, double total})>> totalsByDay({
-    required String ledgerId,
-    required String type,
-    required DateTime start,
-    required DateTime end,
-  }) async {
-    try {
-      final table = db.transactions;
-      final rows =
-          await (db.selectOnly(table)
-                ..addColumns([
-                  table.happenedAt,
-                  table.nativeAmount,
-                  table.amount,
-                ])
-                ..where(
-                  table.ledgerId.equals(ledgerId) &
-                      table.txType.equals(type) &
-                      table.deletedAt.isNull() &
-                      table.happenedAt.isBiggerOrEqualValue(start) &
-                      table.happenedAt.isSmallerThanValue(end),
-                ))
-              .get();
-      final map = <DateTime, Decimal>{};
-      for (final row in rows) {
-        final dt = row.read(table.happenedAt)!.toLocal();
-        final day = DateTime(dt.year, dt.month, dt.day);
-        final amount =
-            Decimal.tryParse(row.read(table.nativeAmount)!) ??
-            Decimal.tryParse(row.read(table.amount)!);
-        if (amount != null) {
-          map.update(day, (value) => value + amount, ifAbsent: () => amount);
-        }
-      }
-      // 按当地日历推进，跨夏令时时一天可以不是二十四小时。
-      return [
-        for (
-          var day = DateTime(start.year, start.month, start.day);
-          day.isBefore(end);
-          day = DateTime(day.year, day.month, day.day + 1)
-        )
-          (day: day, total: (map[day] ?? Decimal.zero).toDouble()),
-      ];
-    } catch (error, stackTrace) {
-      logger.error(
-        'Statistics',
-        '读取每日支出趋势失败',
-        safeErrorSummary(error),
-        stackTrace,
-      );
-      rethrow;
-    }
-  }
-
   Future<DateTime?> earliestExpenseDate({required String ledgerId}) async {
     // 取该账本最早一笔支出的 happened_at，本地时区
     final rows =
@@ -428,29 +372,5 @@ class LocalStatisticsRepository {
       );
       rethrow;
     }
-  }
-
-  Future<double> todayExpense({
-    required String ledgerId,
-    required DateTime now,
-  }) async {
-    // 本地时区自然日 [0:00, 次日0:00)，复用 totalsInRange 聚合逻辑。
-    final start = DateTime(now.year, now.month, now.day);
-    final end = DateTime(now.year, now.month, now.day + 1);
-    return totalsInRange(ledgerId: ledgerId, start: start, end: end);
-  }
-
-  Future<double> weekExpense({
-    required String ledgerId,
-    required DateTime now,
-  }) async {
-    // 周一为一周起始(weekday: 1=周一...7=周日)，回退到本周一 0:00，加 7 天为下周一。
-    final weekStart = mondayOf(now);
-    final weekEnd = DateTime(
-      weekStart.year,
-      weekStart.month,
-      weekStart.day + 7,
-    );
-    return totalsInRange(ledgerId: ledgerId, start: weekStart, end: weekEnd);
   }
 }

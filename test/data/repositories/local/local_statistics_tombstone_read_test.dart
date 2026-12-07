@@ -40,15 +40,6 @@ void main() {
       isEmpty,
     );
     expect(
-      (await repo.totalsByDay(
-        ledgerId: ledgerId,
-        type: 'expense',
-        start: start,
-        end: end,
-      )).every((item) => item.total == 0),
-      isTrue,
-    );
-    expect(
       (await loadYearAnalyticsPoints(
         repo,
         ledgerId: ledgerId,
@@ -71,8 +62,6 @@ void main() {
       ),
       0,
     );
-    expect(await repo.todayExpense(ledgerId: ledgerId, now: now), 0);
-    expect(await repo.weekExpense(ledgerId: ledgerId, now: now), 0);
   });
 
   test('分类 tombstone 不在统计中复活，关联交易归入未分类', () async {

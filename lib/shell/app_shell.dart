@@ -82,7 +82,7 @@ class _SesameNotesAppState extends ConsumerState<SesameNotesApp>
 
   /// 缓存各页实例；导航切换只改变可见性，不重复更新隐藏页面的组件配置。
   late final List<Widget> _pages = [
-    HomePage(onViewAnalytics: () => _selectTab(1)),
+    const HomePage(),
     const AnalyticsPage(embedded: true),
     CalendarPage(
       onBack: () => _selectTab(_domainTabs[ref.read(currentModeProvider)] ?? 0),

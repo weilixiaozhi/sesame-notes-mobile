@@ -1,6 +1,6 @@
 /// 统计查询入口：分析页与首页的聚合查询统一走本入口，不直连仓储大门面。
 ///
-/// 这些查询全是只读聚合（分类层级汇总、折线序列、笔数、共享账本合成分类），
+/// 这些查询全是只读聚合（分类层级汇总、笔数、共享账本合成分类），
 /// 放在 application 层后，页面只负责取数与渲染，聚合口径的变更集中在此。
 library;
 
@@ -25,15 +25,6 @@ class StatisticsQueries {
   final Ref ref;
 
   StatisticsRepository get _repo => ref.read(statisticsDataAccessProvider);
-
-  /// 按日聚合区间内的金额，供日趋势及年图的账期归桶使用。
-  Future<List<({DateTime day, double total})>> totalsByDay({
-    required String ledgerId,
-    required String type,
-    required DateTime start,
-    required DateTime end,
-  }) =>
-      _repo.totalsByDay(ledgerId: ledgerId, type: type, start: start, end: end);
 
   /// 区间统计只读取一次交易字段，分类、趋势、笔数和总额共用快照。
   Future<StatisticsRangeTotals> totalsForRange({

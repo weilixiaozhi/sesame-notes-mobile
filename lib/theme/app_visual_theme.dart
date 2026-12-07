@@ -2,8 +2,6 @@ import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/material.dart';
 
-import 'dimens.dart';
-
 part 'app_theme_presets.dart';
 
 /// 视觉皮肤独立于系统、浅色和深色显示模式。
@@ -82,7 +80,6 @@ class AppVisualTheme extends ThemeExtension<AppVisualTheme> {
     required this.sheetShadows,
     required this.textureOpacity,
     required this.listGroupsUseCards,
-    required this.listGroupHeadingGap,
   });
 
   final AppThemePreset preset;
@@ -99,9 +96,6 @@ class AppVisualTheme extends ThemeExtension<AppVisualTheme> {
 
   /// 分组列表是否使用卡片表面，业务页只消费视觉角色。
   final bool listGroupsUseCards;
-
-  /// 分组标题到列表的间距，与卡片表面的视觉层次配套。
-  final double listGroupHeadingGap;
 
   /// 按风格和亮暗直接读取不可变令牌，不访问持久化或路由状态。
   static AppVisualTheme resolve(AppThemePreset preset, Brightness brightness) =>
@@ -141,7 +135,6 @@ class AppVisualTheme extends ThemeExtension<AppVisualTheme> {
     List<BoxShadow>? sheetShadows,
     double? textureOpacity,
     bool? listGroupsUseCards,
-    double? listGroupHeadingGap,
   }) => AppVisualTheme(
     preset: preset ?? this.preset,
     brightness: brightness ?? this.brightness,
@@ -155,7 +148,6 @@ class AppVisualTheme extends ThemeExtension<AppVisualTheme> {
     sheetShadows: sheetShadows ?? this.sheetShadows,
     textureOpacity: textureOpacity ?? this.textureOpacity,
     listGroupsUseCards: listGroupsUseCards ?? this.listGroupsUseCards,
-    listGroupHeadingGap: listGroupHeadingGap ?? this.listGroupHeadingGap,
   );
 
   /// 颜色、圆角和阴影平滑变化，字体家族在动画中点切换。
@@ -183,11 +175,6 @@ class AppVisualTheme extends ThemeExtension<AppVisualTheme> {
       listGroupsUseCards: t < 0.5
           ? listGroupsUseCards
           : other.listGroupsUseCards,
-      listGroupHeadingGap: lerpDouble(
-        listGroupHeadingGap,
-        other.listGroupHeadingGap,
-        t,
-      )!,
     );
   }
 }

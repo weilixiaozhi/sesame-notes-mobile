@@ -26,20 +26,6 @@ mixin LocalStatisticsOperations on LocalAccountingContext {
   getTransactionSplitsByTransactionIds(Iterable<String> transactionIds) =>
       transactionStore.getTransactionSplitsByTransactionIds(transactionIds);
 
-  /// 提供 totalsByDay 对应的持久化能力。
-  @override
-  Future<List<({DateTime day, double total})>> totalsByDay({
-    required String ledgerId,
-    required String type,
-    required DateTime start,
-    required DateTime end,
-  }) => statisticsStore.totalsByDay(
-    ledgerId: ledgerId,
-    type: type,
-    start: start,
-    end: end,
-  );
-
   /// 提供 earliestExpenseDate 对应的持久化能力。
   @override
   Future<DateTime?> earliestExpenseDate({required String ledgerId}) =>
@@ -69,20 +55,6 @@ mixin LocalStatisticsOperations on LocalAccountingContext {
     required String ledgerId,
     required DateTime month,
   }) => statisticsStore.monthlyTotals(ledgerId: ledgerId, month: month);
-
-  /// 提供 todayExpense 对应的持久化能力。
-  @override
-  Future<double> todayExpense({
-    required String ledgerId,
-    required DateTime now,
-  }) => statisticsStore.todayExpense(ledgerId: ledgerId, now: now);
-
-  /// 提供 weekExpense 对应的持久化能力。
-  @override
-  Future<double> weekExpense({
-    required String ledgerId,
-    required DateTime now,
-  }) => statisticsStore.weekExpense(ledgerId: ledgerId, now: now);
 
   /// 提供 getSharedSyntheticCategoriesForLedger 对应的持久化能力。
   @override

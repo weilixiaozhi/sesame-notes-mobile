@@ -36,7 +36,6 @@ import 'package:sesame_notes/data/repositories/local/local_transaction_repositor
 import 'package:sesame_notes/data/repositories/local/memo_repository.dart';
 import 'package:sesame_notes/features/fitness/application/fitness_providers.dart';
 import 'package:sesame_notes/features/fitness/presentation/widgets/fitness_home_cards.dart';
-import 'package:sesame_notes/features/ledgers/presentation/widgets/home_expense_trend.dart';
 import 'package:sesame_notes/features/ledgers/presentation/widgets/home_money_hero.dart';
 import 'package:sesame_notes/features/memos/application/memo_providers.dart';
 import 'package:sesame_notes/features/memos/presentation/widgets/memo_entry_tile.dart';
@@ -526,12 +525,7 @@ Future<void> _pageReady(ProviderContainer container, AppMode mode) async {
       await hold(currentLedgerProvider.future);
       final month = container.read(selectedMonthProvider);
       final query = (ledgerId: androidProbeLedgerId, month: month);
-      await Future.wait([
-        hold(monthlyTotalsProvider(query).future),
-        hold(todayExpenseProvider(androidProbeLedgerId).future),
-        hold(weekExpenseProvider(androidProbeLedgerId).future),
-        hold(homeExpenseTrendProvider(query).future),
-      ]);
+      await hold(monthlyTotalsProvider(query).future);
     }
     while (deadline.elapsed < budget) {
       WidgetsBinding.instance.scheduleFrame();

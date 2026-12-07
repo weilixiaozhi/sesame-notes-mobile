@@ -79,7 +79,6 @@ const _themePresets = <(AppThemePreset, Brightness), AppVisualTheme>{
     ],
     textureOpacity: 0,
     listGroupsUseCards: true,
-    listGroupHeadingGap: AppDimens.p12,
   ),
   (AppThemePreset.classic, Brightness.dark): AppVisualTheme(
     preset: AppThemePreset.classic,
@@ -158,7 +157,6 @@ const _themePresets = <(AppThemePreset, Brightness), AppVisualTheme>{
     ],
     textureOpacity: 0,
     listGroupsUseCards: true,
-    listGroupHeadingGap: AppDimens.p12,
   ),
   (AppThemePreset.minimal, Brightness.light): AppVisualTheme(
     preset: AppThemePreset.minimal,
@@ -237,7 +235,6 @@ const _themePresets = <(AppThemePreset, Brightness), AppVisualTheme>{
     ],
     textureOpacity: 0,
     listGroupsUseCards: false,
-    listGroupHeadingGap: 0,
   ),
   (AppThemePreset.minimal, Brightness.dark): AppVisualTheme(
     preset: AppThemePreset.minimal,
@@ -316,7 +313,6 @@ const _themePresets = <(AppThemePreset, Brightness), AppVisualTheme>{
     ],
     textureOpacity: 0,
     listGroupsUseCards: false,
-    listGroupHeadingGap: 0,
   ),
   (AppThemePreset.journal, Brightness.light): AppVisualTheme(
     preset: AppThemePreset.journal,
@@ -397,7 +393,6 @@ const _themePresets = <(AppThemePreset, Brightness), AppVisualTheme>{
     ],
     textureOpacity: 0.07058823529411765,
     listGroupsUseCards: true,
-    listGroupHeadingGap: AppDimens.p12,
   ),
   (AppThemePreset.journal, Brightness.dark): AppVisualTheme(
     preset: AppThemePreset.journal,
@@ -478,6 +473,5 @@ const _themePresets = <(AppThemePreset, Brightness), AppVisualTheme>{
     ],
     textureOpacity: 0.011764705882352941,
     listGroupsUseCards: true,
-    listGroupHeadingGap: AppDimens.p12,
   ),
 };

@@ -211,12 +211,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get homeBackToCurrentMonth => '回到当月';
 
   @override
-  String get homeTodayExpense => '今日';
-
-  @override
-  String get homeWeekExpense => '本周';
-
-  @override
   String get homeMonthExpense => '本月支出';
 
   @override
@@ -4338,15 +4332,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get shellMemoNotes => '备忘录';
 
   @override
-  String get homeViewAnalytics => '查看统计';
-
-  @override
   String get shellFitnessPlans => '计划';
-
-  @override
-  String homeMonthlyBills(String month) {
-    return '$month月账单';
-  }
 
   @override
   String get shellMoney => '记账';
@@ -4359,9 +4345,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get shellChooseBook => '切换本子';
-
-  @override
-  String get homeDailyExpenseTrend => '每日支出';
 
   @override
   String get shellChooseSpace => '切换训练空间';
@@ -5759,12 +5742,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get homeBackToCurrentMonth => '回到當月';
-
-  @override
-  String get homeTodayExpense => '今日';
-
-  @override
-  String get homeWeekExpense => '本週';
 
   @override
   String get homeMonthExpense => '本月支出';
@@ -9888,15 +9865,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get shellMemoNotes => '備忘錄';
 
   @override
-  String get homeViewAnalytics => '查看統計';
-
-  @override
   String get shellFitnessPlans => '計畫';
-
-  @override
-  String homeMonthlyBills(String month) {
-    return '$month月帳單';
-  }
 
   @override
   String get shellMoney => '記帳';
@@ -9909,9 +9878,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get shellChooseBook => '切換本子';
-
-  @override
-  String get homeDailyExpenseTrend => '每日支出';
 
   @override
   String get shellChooseSpace => '切換訓練空間';
