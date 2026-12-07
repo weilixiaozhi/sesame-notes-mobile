@@ -102,7 +102,6 @@ class DaysHomePage extends ConsumerWidget {
                               ),
                               data: (_) => _events(
                                 context,
-                                ref,
                                 book,
                                 sorted,
                                 display.invalid,
@@ -118,13 +117,8 @@ class DaysHomePage extends ConsumerWidget {
     );
   }
 
-  /// 最近事件沿用领域选取结果与时间口径，点击卡片进入该记录详情。
-  Widget _eventHero(
-    BuildContext context,
-    WidgetRef ref,
-    DayEvent? recent,
-    DateOnly today,
-  ) {
+  /// 最近事件沿用领域选取结果与时间口径，卡片只做展示不提供详情跳转。
+  Widget _eventHero(BuildContext context, DayEvent? recent, DateOnly today) {
     final l10n = AppLocalizations.of(context);
     final definition = recent?.definition;
     final target = definition == null
@@ -142,7 +136,6 @@ class DaysHomePage extends ConsumerWidget {
         hero: true,
         margin: const EdgeInsets.only(bottom: AppDimens.p20),
         padding: const EdgeInsets.all(AppDimens.p20),
-        onTap: recent == null ? null : () => _openEvent(context, ref, recent),
         child: DayHeroBackdrop(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -191,18 +184,11 @@ class DaysHomePage extends ConsumerWidget {
               ),
               if (target != null) ...[
                 const SizedBox(height: AppDimens.p16),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        target.iso8601,
-                        style: AppTextTokens.dateSecondary(
-                          context,
-                        ).copyWith(color: AppTokens.dayHeroMuted(context)),
-                      ),
-                    ),
-                    const Icon(AppIcons.chevronRight, size: AppDimens.icon20),
-                  ],
+                Text(
+                  target.iso8601,
+                  style: AppTextTokens.dateSecondary(
+                    context,
+                  ).copyWith(color: AppTokens.dayHeroMuted(context)),
                 ),
               ],
             ],
@@ -212,26 +198,9 @@ class DaysHomePage extends ConsumerWidget {
     );
   }
 
-  /// 导航失败保留当前日子列表，并给出可重试的反馈。
-  Future<void> _openEvent(
-    BuildContext context,
-    WidgetRef ref,
-    DayEvent event,
-  ) async {
-    try {
-      await openDayEvent(context, ref, event);
-    } catch (error, stackTrace) {
-      logger.error('DaysHome', '打开最近日子失败', error, stackTrace);
-      if (context.mounted) {
-        showToast(context, AppLocalizations.of(context).dayTargetUnavailable);
-      }
-    }
-  }
-
   /// 分类头和明细行复用记账布局，按需创建可见行。
   Widget _events(
     BuildContext context,
-    WidgetRef ref,
     DayBook book,
     List<DayEvent> sorted,
     List<DayEvent> invalid,
@@ -241,7 +210,7 @@ class DaysHomePage extends ConsumerWidget {
     final l10n = AppLocalizations.of(context);
     if (sorted.isEmpty && invalid.isEmpty) return _empty(context);
     final rows = <WidgetBuilder>[
-      (_) => _eventHero(context, ref, recent, today),
+      (_) => _eventHero(context, recent, today),
       for (final category in dayCategoryOrder) ...[
         if (sorted.any((event) => event.definition.category == category))
           (_) => ListSectionHeader(
@@ -263,9 +232,9 @@ class DaysHomePage extends ConsumerWidget {
       key: PageStorageKey('days-home-${book.id}'),
       physics: AppPullToRefresh.physics,
       padding: const EdgeInsets.fromLTRB(
-        AppDimens.domainPageInset,
         AppDimens.p16,
-        AppDimens.domainPageInset,
+        AppDimens.p16,
+        AppDimens.p16,
         AppDimens.domainBottomClearance,
       ),
       itemCount: rows.length,

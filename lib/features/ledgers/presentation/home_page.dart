@@ -267,21 +267,16 @@ class _HomePageState extends ConsumerState<HomePage> {
                 onPressed: _backToCurrentMonth,
                 child: Text(l10n.homeBackToCurrentMonth),
               ),
+            // 分摊统计入口仅对开启分摊的账本展示，与账期操作同排。
+            if (ledger?.aaEnabled == true)
+              TextButton.icon(
+                onPressed: () => _openAaStatistics(ledger!.id),
+                icon: const Icon(AppIcons.pieChart, size: AppDimens.icon16),
+                label: Text(l10n.ledgerAaStatisticsEntry),
+              ),
           ],
         ),
         _HeaderSummary(month: month),
-        // 分摊统计入口仅对开启分摊的账本展示，账单明细紧随其后。
-        if (ledger?.aaEnabled == true) ...[
-          const SizedBox(height: AppDimens.p12),
-          Align(
-            alignment: Alignment.centerRight,
-            child: TextButton.icon(
-              onPressed: () => _openAaStatistics(ledger!.id),
-              icon: const Icon(AppIcons.pieChart, size: AppDimens.icon16),
-              label: Text(l10n.ledgerAaStatisticsEntry),
-            ),
-          ),
-        ],
         const SizedBox(height: AppDimens.p20),
       ],
     );
@@ -318,9 +313,7 @@ class _HomePageState extends ConsumerState<HomePage> {
     final monthStartDay = ref.watch(currentMonthStartDayProvider);
     final month = ref.watch(selectedMonthProvider);
     return Padding(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppDimens.domainPageInset,
-      ),
+      padding: const EdgeInsets.symmetric(horizontal: AppDimens.p16),
       child: _MonthPage(
         header: _buildOverview(),
         ledgerId: ledgerId,
