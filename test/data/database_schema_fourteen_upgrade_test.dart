@@ -65,7 +65,7 @@ void main() {
   });
 
   for (final version in [10, 11, 12, 13]) {
-    test('结构$version升级到15，所有非目标数据和结构对象原样保留', () async {
+    test('结构$version升级到16，所有非目标数据和结构对象原样保留', () async {
       final file = File(p.join(directory.path, 'source.sqlite'));
       await createSchemaUpgradeDatabaseFixture(file, version);
       final raw = sql.sqlite3.open(file.path);
@@ -306,7 +306,8 @@ void main() {
     ('外键悬空', "UPDATE transaction_splits SET transaction_id='missing'"),
     ('来源版本6', 'PRAGMA user_version=6'),
     ('来源版本9', 'PRAGMA user_version=9'),
-    ('来源版本14', 'PRAGMA user_version=14'),
+    ('来源结构不匹配14', 'PRAGMA user_version=14'),
+    ('来源结构不匹配15', 'PRAGMA user_version=15'),
     ('未来版本', 'PRAGMA user_version=${currentSchemaVersion + 1}'),
   ]) {
     test('$name拒绝打开并完整保留原结构和数据', () async {

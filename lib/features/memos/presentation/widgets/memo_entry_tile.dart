@@ -64,30 +64,18 @@ class MemoEntryTile extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: AppTextTokens.strongTitle(context),
           ),
-          const SizedBox(height: AppDimens.p4),
-          // 日期与正文摘要共用次行，空白段落不占预览空间。
-          Row(
-            children: [
-              Text(
-                DateFormat.yMd(l.localeName).format(edited),
-                style: AppTextTokens.dateSecondary(context),
-                maxLines: 1,
-              ),
-              if (preview.isNotEmpty) ...[
-                const SizedBox(width: AppDimens.p8),
-                Expanded(
-                  child: Text(
-                    preview,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTextTokens.body(
-                      context,
-                    ).copyWith(color: AppTokens.textSecondary(context)),
-                  ),
-                ),
-              ],
-            ],
-          ),
+          // 手动顺序列表不再按日期区分，卡片只保留正文摘要作为副行。
+          if (preview.isNotEmpty) ...[
+            const SizedBox(height: AppDimens.p4),
+            Text(
+              preview,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTextTokens.body(
+                context,
+              ).copyWith(color: AppTokens.textSecondary(context)),
+            ),
+          ],
         ],
       );
       return SectionCard(

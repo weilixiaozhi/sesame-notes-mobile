@@ -12,6 +12,7 @@ import 'package:sesame_notes/data/models/day_event.dart' show DayLimits;
 part 'db.g.dart';
 part 'database_schema14_upgrade.dart';
 part 'database_schema15_upgrade.dart';
+part 'database_schema16_upgrade.dart';
 
 /// 同步版本及其墓碑以 UTC 毫秒存储，保留权威时间在持久化往返中的精度。
 class MillisecondTimestampConverter extends TypeConverter<DateTime, int> {
@@ -801,8 +802,8 @@ class MemoEntries extends Table {
   List<String> get customConstraints => [
     'FOREIGN KEY (memo_book_id,book_type) REFERENCES memo_books(id,type) ON DELETE CASCADE',
     'CHECK (server_revision IS NULL OR server_revision >= 0)',
-    // 正文按格式互斥：普通笔记是 delta_v1，账号密码卡片的字段列表是 fields_v1。
-    "CHECK ((book_type='normal' AND body_format IS NOT NULL AND body_format = 'delta_v1' AND body IS NOT NULL AND json_valid(body) AND order_key IS NULL) OR (book_type='credentials' AND body_format IS NOT NULL AND body_format = 'fields_v1' AND body IS NOT NULL AND json_valid(body) AND order_key IS NOT NULL AND order_key >= 0))",
+    // 正文按格式互斥：普通笔记是 delta_v1 且顺序键可空，账号密码卡片是 fields_v1 且必须有非负顺序键。
+    "CHECK ((book_type='normal' AND body_format IS NOT NULL AND body_format = 'delta_v1' AND body IS NOT NULL AND $memoEntryNormalOrderCheck) OR (book_type='credentials' AND body_format IS NOT NULL AND body_format = 'fields_v1' AND body IS NOT NULL AND json_valid(body) AND order_key IS NOT NULL AND order_key >= 0))",
   ];
 }
 
@@ -1097,7 +1098,25 @@ class BackupState extends Table {
 }
 
 /// 活动数据库升级目标与备份恢复使用的结构版本。
-const currentSchemaVersion = 15;
+const currentSchemaVersion = 16;
+
+/// 结构 16 起普通笔记允许非负顺序键：NULL 继续兼容旧数据、旧客户端与导入文件。
+const memoEntryNormalOrderCheck =
+    'json_valid(body) AND (order_key IS NULL OR order_key >= 0)';
+
+/// 结构 16 之前的普通笔记分支只允许空顺序键，升级来源必须保持该旧约束。
+const legacyMemoEntryNormalOrderCheck =
+    'json_valid(body) AND order_key IS NULL';
+
+/// 备忘录条目的查询索引与父本身份不可变触发器。
+///
+/// 首次建库与结构 16 重建表共用同一组语句，避免两处 DDL 漂移。
+const memoEntryObjectsSql = [
+  'CREATE INDEX idx_memo_entries_created ON memo_entries (memo_book_id,deleted_at,created_at DESC,id)',
+  'CREATE INDEX idx_memo_entries_updated ON memo_entries (memo_book_id,deleted_at,updated_at DESC,id)',
+  'CREATE INDEX idx_memo_entries_order ON memo_entries (memo_book_id,deleted_at,order_key,id)',
+  "CREATE TRIGGER memo_entry_parent_immutable BEFORE UPDATE OF memo_book_id,book_type ON memo_entries WHEN NEW.memo_book_id != OLD.memo_book_id OR NEW.book_type != OLD.book_type BEGIN SELECT RAISE(ABORT,'MEMO_PARENT_IMMUTABLE'); END",
+];
 
 /// 结构 15 为分摊行新增的服务端 UUID 索引；首次建库与版本迁移共用同一定义。
 const transactionSplitsSplitIndexSql =
@@ -1215,14 +1234,6 @@ class SesameDatabase extends _$SesameDatabase {
     }
   }
 
-  /// 备忘录的查询索引与父本身份不可变触发器。
-  static const _memoEntryObjects = [
-    'CREATE INDEX idx_memo_entries_created ON memo_entries (memo_book_id,deleted_at,created_at DESC,id)',
-    'CREATE INDEX idx_memo_entries_updated ON memo_entries (memo_book_id,deleted_at,updated_at DESC,id)',
-    'CREATE INDEX idx_memo_entries_order ON memo_entries (memo_book_id,deleted_at,order_key,id)',
-    "CREATE TRIGGER memo_entry_parent_immutable BEFORE UPDATE OF memo_book_id,book_type ON memo_entries WHEN NEW.memo_book_id != OLD.memo_book_id OR NEW.book_type != OLD.book_type BEGIN SELECT RAISE(ABORT,'MEMO_PARENT_IMMUTABLE'); END",
-  ];
-
   /// 首次建库时创建与表定义配套的高频查询索引。
   ///
   /// 账号域索引：
@@ -1248,7 +1259,7 @@ class SesameDatabase extends _$SesameDatabase {
       'CREATE INDEX idx_memo_media_scope ON memo_media (scope_account_id,created_at,id)',
       'CREATE INDEX idx_memo_media_entry ON memo_media (entry_id)',
       "CREATE TRIGGER memo_book_type_immutable BEFORE UPDATE OF type ON memo_books WHEN NEW.type != OLD.type BEGIN SELECT RAISE(ABORT,'MEMO_TYPE_IMMUTABLE'); END",
-      ..._memoEntryObjects,
+      ...memoEntryObjectsSql,
     ]) {
       await customStatement(statement);
     }

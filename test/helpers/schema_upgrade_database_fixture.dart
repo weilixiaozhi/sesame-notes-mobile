@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:sesame_notes/core/logging/logger_service.dart';
+import 'package:sesame_notes/data/db.dart' show memoEntryObjectsSql;
 import 'package:sqlite3/sqlite3.dart' as sql;
 
 const schemaTenAccount = '10000000-0000-4000-8000-000000000001';
@@ -13,11 +14,71 @@ const schemaTenFrozen =
     '{\n  "mutation_id": "unchanged-mutation",\n'
     '  "payload": {"amount":"12.3400","exclude_from_stats":true,"extra":[1,2]}\n}';
 
+/// 结构 16 之前的备忘录表定义：普通笔记顺序键只允许为空，其余约束与当前一致。
+const legacyMemoEntriesTableSql =
+    'CREATE TABLE "memo_entries" ("id" TEXT NOT NULL, '
+    '"memo_book_id" TEXT NOT NULL, "book_type" TEXT NOT NULL, '
+    '"title" TEXT NOT NULL, "body_format" TEXT NULL, "body" TEXT NULL, '
+    '"order_key" INTEGER NULL, "server_revision" INTEGER NULL, '
+    '"created_at" INTEGER NOT NULL, "updated_at" INTEGER NOT NULL, '
+    '"deleted_at" INTEGER NULL, "source_entry_id" TEXT NULL, '
+    '"source_conflict_id" TEXT NULL UNIQUE, PRIMARY KEY ("id"), '
+    'FOREIGN KEY (memo_book_id,book_type) REFERENCES memo_books(id,type) '
+    'ON DELETE CASCADE, CHECK (server_revision IS NULL OR server_revision >= 0), '
+    "CHECK ((book_type='normal' AND body_format IS NOT NULL AND "
+    "body_format = 'delta_v1' AND body IS NOT NULL AND json_valid(body) AND "
+    "order_key IS NULL) OR (book_type='credentials' AND body_format IS NOT NULL "
+    "AND body_format = 'fields_v1' AND body IS NOT NULL AND json_valid(body) AND "
+    'order_key IS NOT NULL AND order_key >= 0)))';
+
+/// 把当前结构 16 的备忘录表按结构 15 的发布形态重建，供旧备份与旧版本来源夹具使用。
+///
+/// 普通笔记顺序键在旧结构中必须为空；账号卡片顺序键原样保留。索引与触发器
+/// 使用与首次建库相同的语句重建，其他列逐字段原样拷贝。
+void downgradeMemoEntriesToLegacyStructure(sql.Database raw) {
+  try {
+    raw.execute('PRAGMA foreign_keys=OFF');
+    raw.execute(
+      "UPDATE memo_entries SET order_key=NULL WHERE book_type='normal'",
+    );
+    raw.execute('ALTER TABLE memo_entries RENAME TO memo_entries_previous');
+    for (final row in raw.select(
+      "SELECT type,name FROM sqlite_master WHERE tbl_name='memo_entries_previous' "
+      "AND type IN ('index','trigger') AND name NOT LIKE 'sqlite_autoindex_%'",
+    )) {
+      raw.execute(
+        'DROP ${row['type'].toString().toUpperCase()} "${row['name']}"',
+      );
+    }
+    raw.execute(legacyMemoEntriesTableSql);
+    const columns =
+        'id,memo_book_id,book_type,title,body_format,body,order_key,'
+        'server_revision,created_at,updated_at,deleted_at,source_entry_id,'
+        'source_conflict_id';
+    raw.execute(
+      'INSERT INTO memo_entries ($columns) '
+      'SELECT $columns FROM memo_entries_previous',
+    );
+    raw.execute('DROP TABLE memo_entries_previous');
+    for (final statement in memoEntryObjectsSql) {
+      raw.execute(statement);
+    }
+  } catch (error, stack) {
+    logger.error(
+      'SchemaUpgradeFixture',
+      '重建结构15备忘录表失败',
+      safeErrorSummary(error),
+      stack,
+    );
+    rethrow;
+  }
+}
+
 /// 按固定 SQL 结构创建指定版本的独立文件，并写入覆盖各业务域的原始数据。
 Future<void> createSchemaUpgradeDatabaseFixture(File file, int version) async {
   sql.Database? raw;
   try {
-    if (version < 10 || version > 14) {
+    if (version < 10 || version > 15) {
       throw ArgumentError.value(version, 'version', '无对应的数据库测试夹具');
     }
     final fixture =
@@ -115,6 +176,14 @@ Future<void> createSchemaUpgradeDatabaseFixture(File file, int version) async {
         );
         raw.execute(
           'CREATE INDEX idx_memo_media_entry ON memo_media(entry_id)',
+        );
+      }
+      if (version >= 15) {
+        // 版本 15 给分摊行补服务端 UUID 列和查询索引。
+        raw.execute('ALTER TABLE transaction_splits ADD COLUMN split_id TEXT');
+        raw.execute(
+          'CREATE INDEX idx_transaction_splits_split '
+          'ON transaction_splits(transaction_id,split_id)',
         );
       }
       raw.execute('PRAGMA user_version=$version');

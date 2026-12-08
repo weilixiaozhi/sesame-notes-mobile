@@ -12,6 +12,7 @@ export 'app_selection.dart'
         AppSelectionController,
         AppSelectableCheckbox,
         appSelectionModeCount;
+export 'app_manual_order_list.dart' show AppManualOrderList;
 export 'app_dialog.dart' show AppDialog;
 export 'app_route.dart' show appPageRoute;
 export 'day_section_header.dart';

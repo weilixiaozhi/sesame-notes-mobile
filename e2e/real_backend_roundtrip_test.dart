@@ -1713,7 +1713,7 @@ Future<void> _credentialOrderRoundtrip(
   final first = await repoA
       .watchCredentialEntries(bookId: bookId, accountId: account)
       .first;
-  await repoA.reorderCredentials(targetA, first, [ids[2], ids[0], ids[1]]);
+  await repoA.reorderEntries(targetA, first, [ids[2], ids[0], ids[1]]);
   await a.push();
   await b.pull();
   final remote = await repoB
@@ -1722,7 +1722,7 @@ Future<void> _credentialOrderRoundtrip(
   expect(remote.map((entry) => entry.id), [ids[2], ids[0], ids[1]]);
 
   final targetB = await repoB.target(bookId);
-  await repoB.reorderCredentials(targetB, remote, [ids[1], ids[2], ids[0]]);
+  await repoB.reorderEntries(targetB, remote, [ids[1], ids[2], ids[0]]);
   await b.push();
   await a.pull();
   final returned = await repoA

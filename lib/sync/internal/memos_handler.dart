@@ -350,9 +350,22 @@ class MemoSyncHandler {
       conflictId: local?.sourceConflictId,
     );
     entry.validate();
+    // 旧服务端不保存普通笔记顺序：远端顺序必然是 null，落库时沿用本地已有
+    // order_key，避免本地手动排序被清空；credentials 与墓碑路径不参与该决策。
+    final preservedOrderKey =
+        !_runtime.supportsMemoNormalOrder() &&
+            entry.bookType == memos.memoBookTypeNormal &&
+            entry.orderKey == null
+        ? local?.orderKey
+        : null;
+    final companion = memoEntryToCompanion(entry);
     await _runtime.db
         .into(_runtime.db.memoEntries)
-        .insertOnConflictUpdate(memoEntryToCompanion(entry));
+        .insertOnConflictUpdate(
+          preservedOrderKey == null
+              ? companion
+              : companion.copyWith(orderKey: d.Value(preservedOrderKey)),
+        );
   }
 
   /// 执行protectMemoBook对应的同步步骤，沿用所属域的身份与事务规则。
@@ -525,13 +538,22 @@ class MemoSyncHandler {
     return result;
   }
 
-  /// 按服务端能力构造推送正文：未采纳稳定标识级别时省略账号字段 id。
+  /// 按服务端能力构造推送正文：旧服务端不支持的字段在发送投影中省略。
   ///
-  /// 本地正文始终保留字段 id；只有发往旧服务端的请求正文按级别投影，
-  /// 旧 schema 不接受该额外属性，字段身份由服务端按名称与位置维持。
+  /// 本地 outbox 正文始终保留完整字段；只有发往旧服务端的请求正文按级别投影：
+  /// 未采纳稳定标识级别时省略账号字段 id；未采纳普通笔记顺序级别时把普通笔记
+  /// order_key 置空（旧 schema 会拒绝非空值），credentials 的顺序键始终原样上报。
   Map<String, dynamic> _pushPayload(String rawPayload) {
     final payload = jsonDecode(rawPayload) as Map<String, dynamic>;
-    if (_runtime.supportsStableIds()) return payload;
+    final stableIds = _runtime.supportsStableIds();
+    final normalOrder = _runtime.supportsMemoNormalOrder();
+    // 普通笔记顺序键只按服务端回显能力上报；本地待推正文保持原值。
+    if (!normalOrder &&
+        payload['book_type'] == memos.memoBookTypeNormal &&
+        payload.containsKey('order_key')) {
+      payload['order_key'] = null;
+    }
+    if (stableIds) return payload;
     final body = payload['body'];
     if (body is! Map<String, dynamic>) return payload;
     final fields = body['fields'];

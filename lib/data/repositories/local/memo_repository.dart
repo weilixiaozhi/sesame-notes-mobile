@@ -233,11 +233,14 @@ class MemoRepository
         d.Variable(end.millisecondsSinceEpoch),
       ]);
     }
-    // 账号密码按手动顺序，普通笔记按最近编辑；日期查询只关心当天内容。
+    // 无日期过滤时按手动顺序：非空顺序键优先，普通笔记降序、账号密码卡片升序；
+    // 空顺序键的旧行排在最后，同组按最近编辑和稳定身份排序；日期查询只关心当天内容。
     final ordering = start != null
         ? 'm.updated_at DESC,m.id ASC'
-        : "CASE WHEN b.type='credentials' THEN m.order_key END ASC,"
-              "CASE WHEN b.type='normal' THEN m.updated_at END DESC,m.id ASC";
+        : "CASE WHEN m.order_key IS NULL THEN 1 ELSE 0 END ASC,"
+              "CASE WHEN b.type='normal' THEN m.order_key END DESC,"
+              "CASE WHEN b.type='credentials' THEN m.order_key END ASC,"
+              "m.updated_at DESC,m.id ASC";
     return db
         .customSelect(
           'SELECT $columns, $preview AS preview_text FROM memo_entries m JOIN memo_books b ON b.id=m.memo_book_id WHERE $scope AND $_visible AND m.deleted_at IS NULL$range ORDER BY $ordering${limit == null ? '' : ' LIMIT ?'}',
@@ -352,7 +355,8 @@ class MemoRepository
       // 固定调用方的选择，去重后分块避免 SQLite 绑定参数数量限制。
       final selected = ids.toSet().toList(growable: false);
       return await db.transaction(() async {
-        final book = await requireTarget(target);
+        // 固定目标复核在读取前后各执行一次，读取期间绑定失效则整体失败。
+        await requireTarget(target);
         final rows = <MemoEntryRow>[];
         const chunkSize = 500;
         for (var offset = 0; offset < selected.length; offset += chunkSize) {
@@ -370,20 +374,10 @@ class MemoRepository
           );
         }
         await requireTarget(target);
-        // 分块后统一恢复本内顺序；手动排序的空顺序值遵循 SQLite ASC 规则。
-        rows.sort((left, right) {
-          final int primary;
-          if (book.type == memoBookTypeCredentials) {
-            final leftOrder = left.orderKey, rightOrder = right.orderKey;
-            primary = leftOrder == null
-                ? (rightOrder == null ? 0 : -1)
-                : (rightOrder == null ? 1 : leftOrder.compareTo(rightOrder));
-          } else {
-            primary = right.updatedAt.compareTo(left.updatedAt);
-          }
-          return primary != 0 ? primary : left.id.compareTo(right.id);
-        });
-        return rows.map(memoEntryFromRow).toList(growable: false);
+        // 分块后统一恢复本内顺序，与列表查询共用同一套手动顺序比较规则。
+        final entries = rows.map(memoEntryFromRow).toList(growable: false)
+          ..sort(compareMemoEntryOrder);
+        return entries;
       });
     } catch (error, stackTrace) {
       // 只记录错误类型和堆栈，数据库异常可能包含账号卡片字段或正文。
@@ -507,6 +501,20 @@ class MemoRepository
         updates: {db.memoBooks},
       )
       .then((_) {});
+
+  /// 读取本内活动普通笔记的最大顺序键；空本返回 -1，供新建置顶时直接加一。
+  Future<int> _maxNormalOrderKey(String bookId) async {
+    final row = await db
+        .customSelect(
+          'SELECT max(order_key) AS max_key FROM memo_entries '
+          'WHERE memo_book_id=? AND book_type=? AND deleted_at IS NULL',
+          variables: [d.Variable(bookId), d.Variable(memoBookTypeNormal)],
+          readsFrom: {db.memoEntries},
+        )
+        .getSingle();
+    return row.readNullable<int>('max_key') ?? -1;
+  }
+
   @override
   Future<void> saveEntry(
     MemoEntry value,
@@ -527,7 +535,7 @@ class MemoRepository
     }
     final now = preserveTimes ? value.updatedAt : DateTime.now().toUtc();
     int? order = old?.orderKey;
-    if (value.isCard && old == null) {
+    if (old == null && value.isCard) {
       if (preserveTimes && value.orderKey != null) {
         order = value.orderKey;
       } else {
@@ -582,6 +590,18 @@ class MemoRepository
           order = 0;
         }
       }
+    } else if (old == null && !value.isCard) {
+      if (preserveTimes && value.orderKey != null) {
+        // 恢复与导入显式携带顺序键时原样保留，由调用方保证块内相对顺序。
+        order = value.orderKey;
+      } else if (!preserveTimes) {
+        // 新建普通笔记显示在最上面：读取活动最大顺序键 +1，单条查询即可完成。
+        final lastOrder = await _maxNormalOrderKey(book.id);
+        if (lastOrder == 9223372036854775807) {
+          throw StateError('MEMO_ORDER_CAPACITY');
+        }
+        order = lastOrder + 1;
+      }
     }
     final saved = MemoEntry(
       id: value.id,
@@ -611,28 +631,33 @@ class MemoRepository
     );
   });
 
-  /// 重排只修改顺序和编辑时间，卡片正文取事务内最新值，避免覆盖并发编辑。
+  /// 排序只修改顺序和编辑时间，正文取事务内最新值，避免覆盖并发编辑。
+  ///
+  /// 两种本类型共用一套流程：事务内读取全部活动条目，校验可见快照版本，
+  /// 合并可见子集位置后把全量条目规范化为连续键；普通笔记从 n-1 递减，
+  /// 账号密码卡片从 0 递增。普通笔记历史空键按当前展示顺序参与重排并写入实值。
   @override
-  Future<void> reorderCredentials(
+  Future<void> reorderEntries(
     PrivateBookTarget target,
     List<MemoEntry> visibleEntries,
     List<String> reorderedIds,
   ) => _write(target.accountId, target.generation, () async {
     final book = await requireTarget(target);
-    if (book.type != memoBookTypeCredentials) {
+    if (book.type != memoBookTypeNormal &&
+        book.type != memoBookTypeCredentials) {
       throw StateError('MEMO_BOOK_TYPE_CHANGED');
     }
     final entries = await getEntries(book.id, accountId: target.accountId);
-    if (entries.any((entry) => entry.orderKey == null || entry.orderKey! < 0)) {
+    if (book.type == memoBookTypeCredentials &&
+        entries.any((entry) => entry.orderKey == null || entry.orderKey! < 0)) {
       throw StateError('MEMO_ORDER_CHANGED');
     }
-    entries.sort(compareCredentialOrder);
     final byId = {for (final entry in entries) entry.id: entry};
     // 使用展示时的版本检查拖动目标，过期列表不能把旧顺序覆盖到新内容上。
     for (final visible in visibleEntries) {
       final current = byId[visible.id];
       if (visible.memoBookId != book.id ||
-          !visible.isCard ||
+          visible.bookType != book.type ||
           current == null ||
           current.serverRevision != visible.serverRevision ||
           current.updatedAt != visible.updatedAt ||
@@ -641,23 +666,27 @@ class MemoRepository
         throw StateError('MEMO_ORDER_CHANGED');
       }
     }
-    final ids = mergeCredentialOrder(
+    final ids = mergeEntryOrder(
       entries,
       visibleEntries.map((entry) => entry.id).toList(),
       reorderedIds,
     );
+    // 普通笔记按展示位置给最大键（越靠上越大），账号密码卡片从 0 开始递增。
+    int orderKeyAt(int index) =>
+        book.type == memoBookTypeNormal ? entries.length - 1 - index : index;
     final now = DateTime.now().toUtc();
     var changed = false;
     for (var index = 0; index < ids.length; index++) {
       final entry = byId[ids[index]]!;
-      if (entry.orderKey == index) continue;
+      final orderKey = orderKeyAt(index);
+      if (entry.orderKey == orderKey) continue;
       final saved = MemoEntry(
         id: entry.id,
         memoBookId: entry.memoBookId,
         bookType: entry.bookType,
         title: entry.title,
         bodyJson: entry.bodyJson,
-        orderKey: index,
+        orderKey: orderKey,
         createdAt: entry.createdAt,
         updatedAt: now,
         serverRevision: entry.serverRevision,
@@ -667,7 +696,10 @@ class MemoRepository
       await (db.update(
         db.memoEntries,
       )..where((row) => row.id.equals(entry.id))).write(
-        MemoEntriesCompanion(orderKey: d.Value(index), updatedAt: d.Value(now)),
+        MemoEntriesCompanion(
+          orderKey: d.Value(orderKey),
+          updatedAt: d.Value(now),
+        ),
       );
       await _record(
         book,

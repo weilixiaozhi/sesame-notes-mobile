@@ -44,6 +44,7 @@ class SyncService extends SyncAssemblyContext
     super.sessionGenerationGetter,
     super.downloadStore,
     super.supportsStableIds,
+    super.supportsMemoNormalOrder,
   });
 
   /// 通过所属域执行transferToLocal，保持统一的同步入口。

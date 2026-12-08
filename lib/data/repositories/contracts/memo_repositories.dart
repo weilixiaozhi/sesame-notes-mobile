@@ -20,7 +20,7 @@ abstract interface class MemoQueryRepository {
   /// 重新验证固定目标仍属于当前会话。
   Future<MemoBook> requireTarget(PrivateBookTarget target);
 
-  /// 读取完整条目；账号卡片按手动顺序，普通笔记按最近编辑排列。
+  /// 读取完整条目：普通笔记与账号卡片都按手动顺序展示。
   Future<List<MemoEntry>> getEntries(String id, {String? accountId});
 
   /// 在固定目标内读取条目并复核身份。
@@ -100,8 +100,8 @@ abstract interface class MemoEntryRepository {
     bool preserveTimes = false,
   });
 
-  /// 验证可见快照，在固定本子内原子调整顺序并登记同步意图。
-  Future<void> reorderCredentials(
+  /// 验证可见快照，在固定本子内原子调整顺序并登记同步意图；普通笔记与账号卡片共用。
+  Future<void> reorderEntries(
     PrivateBookTarget target,
     List<MemoEntry> visibleEntries,
     List<String> reorderedIds,

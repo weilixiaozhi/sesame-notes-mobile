@@ -132,4 +132,160 @@ void main() {
       throwsFormatException,
     );
   });
+
+  test('普通笔记导出顺序键固定为空，解码保持文件数组顺序', () {
+    final document = MemoJsonDocument(_exportId, _time, [
+      MemoJsonBook(
+        MemoBook(
+          id: _bookId,
+          name: '笔记',
+          type: 'normal',
+          createdAt: _time,
+          updatedAt: _time,
+        ),
+        [
+          for (final (index, title) in ['最新', '中间', '最早'].indexed)
+            MemoEntry(
+              id: '2222222$index-2222-4222-8222-222222222222',
+              memoBookId: _bookId,
+              bookType: 'normal',
+              title: title,
+              bodyJson: '{"ops":[{"insert":"正文\\n"}]}',
+              orderKey: 2 - index,
+              createdAt: _time,
+              updatedAt: _time,
+            ),
+        ],
+      ),
+    ]);
+    final raw =
+        jsonDecode(utf8.decode(document.encode())) as Map<String, dynamic>;
+    final entries = (raw['books'] as List).single['entries'] as List;
+    expect(entries.map((entry) => entry['order_key']), [null, null, null]);
+    final decoded = MemoJsonDocument.decode(document.encode());
+    expect(decoded.books.single.entries.map((entry) => entry.title), [
+      '最新',
+      '中间',
+      '最早',
+    ], reason: '空顺序键时 entries 数组顺序就是唯一顺序信号');
+  });
+
+  test('普通笔记导入接受非负 int64 顺序键并按降序排列', () {
+    Map<String, Object?> normalDocument(List<Map<String, Object?>> entries) => {
+      'format': 'sesame-memos',
+      'schema_version': 2,
+      'export_id': _exportId,
+      'exported_at': _timeText,
+      'books': [
+        {
+          'source_book_id': _bookId,
+          'name': '笔记',
+          'type': 'normal',
+          'created_at': _timeText,
+          'updated_at': _timeText,
+          'entries': entries,
+        },
+      ],
+    };
+    Map<String, Object?> entry(String id, Object? orderKey) => {
+      'source_entry_id': id,
+      'source_book_id': _bookId,
+      'book_type': 'normal',
+      'title': '标题-$id',
+      'body_format': 'delta_v1',
+      'body': {
+        'ops': [
+          {'insert': '正文\n'},
+        ],
+      },
+      'order_key': orderKey,
+      'created_at': _timeText,
+      'updated_at': _timeText,
+    };
+
+    final decoded = MemoJsonDocument.decode(
+      utf8.encode(
+        jsonEncode(
+          normalDocument([
+            entry('11111111-1111-4111-8111-111111111111', '0'),
+            entry('22222222-2222-4222-8222-222222222222', '7'),
+            entry('33333333-3333-4333-8333-333333333333', '3'),
+          ]),
+        ),
+      ),
+    );
+    expect(decoded.books.single.entries.map((item) => item.orderKey), [
+      7,
+      3,
+      0,
+    ]);
+
+    for (final invalid in ['-1', '01', '9223372036854775808', 1, true]) {
+      expect(
+        () => MemoJsonDocument.decode(
+          utf8.encode(
+            jsonEncode(
+              normalDocument([
+                entry('11111111-1111-4111-8111-111111111111', invalid),
+              ]),
+            ),
+          ),
+        ),
+        throwsFormatException,
+        reason: '非法普通笔记顺序键：$invalid',
+      );
+    }
+  });
+
+  test('快照校验允许普通笔记空键与非负键，拒绝负键与空卡片顺序', () {
+    final book = MemoBook(
+      id: _bookId,
+      name: '笔记',
+      type: 'normal',
+      createdAt: _time,
+      updatedAt: _time,
+    );
+    MemoEntry entry(Object? orderKey) => MemoEntry(
+      id: _entryId,
+      memoBookId: _bookId,
+      bookType: 'normal',
+      title: '笔记',
+      bodyJson: '{"ops":[{"insert":"正文\\n"}]}',
+      orderKey: orderKey as int?,
+      createdAt: _time,
+      updatedAt: _time,
+    );
+    expect(
+      () => MemoJsonDocument.validateSnapshotBook(book, [entry(null)]),
+      returnsNormally,
+    );
+    expect(
+      () => MemoJsonDocument.validateSnapshotBook(book, [entry(0)]),
+      returnsNormally,
+    );
+    expect(
+      () => MemoJsonDocument.validateSnapshotBook(book, [entry(-1)]),
+      throwsFormatException,
+    );
+    final cardBook = MemoBook(
+      id: _bookId,
+      name: '账号',
+      type: 'credentials',
+      createdAt: _time,
+      updatedAt: _time,
+    );
+    final card = MemoEntry(
+      id: _entryId,
+      memoBookId: _bookId,
+      bookType: 'credentials',
+      title: '卡片',
+      bodyJson: '{"fields":[]}',
+      createdAt: _time,
+      updatedAt: _time,
+    );
+    expect(
+      () => MemoJsonDocument.validateSnapshotBook(cardBook, [card]),
+      throwsFormatException,
+    );
+  });
 }

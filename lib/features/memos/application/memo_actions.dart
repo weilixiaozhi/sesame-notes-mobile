@@ -79,12 +79,12 @@ class MemoActions {
       });
 
   /// 手势使用原列表快照，仓储在同一事务中校验身份、内容版本与同步队列。
-  Future<void> reorderCredentials(
+  Future<void> reorderEntries(
     PrivateBookTarget target,
     List<MemoEntry> visibleEntries,
     List<String> reorderedIds,
-  ) => runApplicationAction('MemoActions', '保存卡片顺序', () async {
-    await _repository.reorderCredentials(target, visibleEntries, reorderedIds);
+  ) => runApplicationAction('MemoActions', '保存笔记顺序', () async {
+    await _repository.reorderEntries(target, visibleEntries, reorderedIds);
   });
 
   /// 确认删除时再次验证原目标，云端确认与本地意图共用统一删除入口。

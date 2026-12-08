@@ -12,7 +12,9 @@ import 'package:sesame_notes/features/settings/infrastructure/backup_recovery_re
 import 'package:sesame_notes/features/settings/infrastructure/local_backup_service.dart';
 import 'package:sesame_notes/features/settings/infrastructure/backup_import_service.dart';
 import 'package:sesame_notes/core/logging/logger_service.dart';
+import 'package:sqlite3/sqlite3.dart' as sql;
 
+import '../../helpers/schema_upgrade_database_fixture.dart';
 import '../../helpers/test_isolation.dart';
 
 void main() {
@@ -223,6 +225,88 @@ void main() {
         )..where((b) => b.id.equals(bookId))).getSingle()).isHidden,
         isTrue,
       );
+    } finally {
+      await session.close();
+    }
+  });
+  test('结构15旧备份恢复时迁移回填普通笔记顺序并保持原视觉顺序', () async {
+    const noteBookId = '44444444-4444-4444-8444-444444444444';
+    final ids = [
+      '55555555-5555-4555-8555-555555555555',
+      '66666666-6666-4666-8666-666666666666',
+      '77777777-7777-4777-8777-777777777777',
+    ];
+    await repo.createBook(
+      id: noteBookId,
+      name: '笔记',
+      type: 'normal',
+      createdAt: now,
+      updatedAt: now,
+    );
+    final noteTarget = await repo.target(noteBookId);
+    // 结构 16 的显式顺序键 2/1/0 与编辑时间一致；旧结构会丢弃该列，恢复时按编辑时间回填。
+    for (final (index, id) in ids.indexed) {
+      await repo.saveEntry(
+        MemoEntry(
+          id: id,
+          memoBookId: noteBookId,
+          bookType: 'normal',
+          title: '笔记${2 - index}',
+          bodyJson: '{"ops":[{"insert":"正文\\n"}]}',
+          orderKey: 2 - index,
+          createdAt: now.subtract(Duration(hours: index)),
+          updatedAt: now.subtract(Duration(hours: index)),
+        ),
+        noteTarget,
+        preserveTimes: true,
+      );
+    }
+    expect((await repo.getEntries(noteBookId)).map((entry) => entry.id), ids);
+
+    final file = await service.createBackup(
+      db: db,
+      trigger: BackupTrigger.automatic,
+    );
+    // 反向重建为结构 15 备份：普通笔记顺序键只允许为空，恢复时由隔离副本迁移回填。
+    final frame = BackupPayloadCodec.decode(await file.readAsBytes());
+    final legacySqlite = File('${dir.path}/legacy15.sqlite');
+    await legacySqlite.writeAsBytes(frame.sqliteBytes);
+    final raw = sql.sqlite3.open(legacySqlite.path);
+    try {
+      downgradeMemoEntriesToLegacyStructure(raw);
+      raw.execute('PRAGMA user_version=15');
+    } finally {
+      raw.close();
+    }
+    final manifest = BackupManifest.fromJson({
+      ...BackupManifestCodec.decodeJson(frame.manifestJson).toJson(),
+      'db_schema_version': 15,
+    });
+    final legacyBackup = File('${dir.path}/legacy15.snbak');
+    await legacyBackup.writeAsBytes(
+      BackupPayloadCodec.encode(
+        BackupManifestCodec.encodeJson(manifest),
+        await legacySqlite.readAsBytes(),
+      ),
+    );
+
+    final importer = BackupImportService(tempDirOverride: dir);
+    final session = await importer.openBackup(backupFile: legacyBackup);
+    try {
+      expect(session.manifest.dbSchemaVersion, 15);
+      session.memoBookDecisions[noteBookId] = RecoveryDecision.restoreLocal;
+      session.memoTargetSnapshots.addAll(
+        await importer.captureMemoTargets(db, [noteBookId]),
+      );
+      final result = await importer.apply(
+        session: session,
+        liveDb: db,
+        localSelfId: 'local',
+      );
+      expect(result.memoBookResults[noteBookId], noteBookId);
+      final restored = await repo.getEntries(noteBookId);
+      expect(restored.map((entry) => entry.id), ids, reason: '恢复后视觉顺序与备份前一致');
+      expect(restored.map((entry) => entry.orderKey), [2, 1, 0]);
     } finally {
       await session.close();
     }

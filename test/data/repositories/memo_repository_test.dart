@@ -37,7 +37,7 @@ void main() {
               {'insert': '正文😀\n\n'},
             ],
           }),
-    // 卡片顺序由仓储在保存时分配，普通笔记必须保持为 null。
+    // 卡片顺序由仓储在保存时分配；普通笔记显式传入时按值保存，空值表示历史数据。
     orderKey: null,
   );
   setUp(() {
@@ -526,6 +526,83 @@ void main() {
     expect(await repo.getEntries(b), isEmpty);
   });
 
+  test('普通笔记导入按文件顺序形成置顶块，既有条目相对顺序不变', () async {
+    await repo.createBook(id: a, name: '目标', type: 'normal');
+    final target = await repo.target(a);
+    final existing = [b, e];
+    for (final (index, id) in existing.indexed) {
+      await repo.saveEntry(
+        MemoEntry(
+          id: id,
+          memoBookId: a,
+          bookType: 'normal',
+          title: '原有$index',
+          createdAt: time,
+          updatedAt: time,
+          bodyJson: '{"ops":[{"insert":"正文\\n"}]}',
+        ),
+        target,
+      );
+    }
+    expect((await repo.getEntries(a)).map((entry) => entry.title), [
+      '原有1',
+      '原有0',
+    ]);
+    const sourceBookId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const exportId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    final sourceIds = [
+      'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+      'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+      'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+    ];
+    final sourceBook = MemoBook(
+      id: sourceBookId,
+      name: '来源',
+      type: 'normal',
+      createdAt: time,
+      updatedAt: time,
+    );
+    final document = MemoJsonDocument(exportId, time, [
+      MemoJsonBook(sourceBook, [
+        for (final (index, id) in sourceIds.indexed)
+          MemoEntry(
+            id: id,
+            memoBookId: sourceBookId,
+            bookType: 'normal',
+            title: '导入$index',
+            createdAt: time,
+            updatedAt: time,
+            bodyJson: '{"ops":[{"insert":"正文\\n"}]}',
+          ),
+      ]),
+    ]);
+    final preview = await repo.previewImport(document, target);
+    final result = await repo.importJson(preview);
+    expect(result.imported, 3);
+    final entries = await repo.getEntries(a);
+    expect(entries.map((entry) => entry.title), [
+      '导入0',
+      '导入1',
+      '导入2',
+      '原有1',
+      '原有0',
+    ]);
+    // 导入块连续占用最大键之上的位置，既有条目键值不变。
+    expect(entries.map((entry) => entry.orderKey), [4, 3, 2, 1, 0]);
+    // 重复导入由收据去重，不改动顺序与内容。
+    final again = await repo.importJson(
+      await repo.previewImport(document, target),
+    );
+    expect(again.skipped, 3);
+    expect((await repo.getEntries(a)).map((entry) => entry.title), [
+      '导入0',
+      '导入1',
+      '导入2',
+      '原有1',
+      '原有0',
+    ]);
+  });
+
   test('多本文件拒绝；单本导入中途失败时内容、回执及云队列全部回滚', () async {
     account = 'owner';
     await repo.createBook(id: a, name: '来源', type: 'normal');
@@ -705,19 +782,34 @@ void main() {
           ),
       throwsA(anything),
     );
-    // 普通笔记带顺序键：正文与顺序键的互斥 CHECK 必须拒绝。
+    // 普通笔记允许空顺序键和非负手动顺序，负值仍被正文约束拒绝。
+    await db
+        .into(db.memoEntries)
+        .insert(
+          MemoEntriesCompanion.insert(
+            id: e,
+            memoBookId: a,
+            bookType: 'normal',
+            title: '普通笔记',
+            bodyFormat: const d.Value('delta_v1'),
+            body: const d.Value('{"ops":[{"insert":"正文\\n"}]}'),
+            orderKey: const d.Value(0),
+            createdAt: time,
+            updatedAt: time,
+          ),
+        );
     await expectLater(
       db
           .into(db.memoEntries)
           .insert(
             MemoEntriesCompanion.insert(
-              id: e,
+              id: '44444444-4444-4444-8444-444444444444',
               memoBookId: a,
               bookType: 'normal',
-              title: '普通笔记',
+              title: '负顺序',
               bodyFormat: const d.Value('delta_v1'),
               body: const d.Value('{"ops":[{"insert":"正文\\n"}]}'),
-              orderKey: const d.Value(0),
+              orderKey: const d.Value(-1),
               createdAt: time,
               updatedAt: time,
             ),
@@ -725,6 +817,209 @@ void main() {
       throwsA(anything),
     );
     expect((await repo.getBook(a))!.updatedAt, time);
-    expect(await db.select(db.memoEntries).get(), isEmpty);
+    expect(await db.select(db.memoEntries).get(), hasLength(1));
+  });
+
+  test('新建普通笔记置顶：分配活动最大顺序键+1，编辑不改变手动顺序', () async {
+    await repo.createBook(id: a, name: '本', type: 'normal');
+    final target = await repo.target(a);
+    final ids = [b, e, '44444444-4444-4444-8444-444444444444'];
+    MemoEntry note(String id, String title) => MemoEntry(
+      id: id,
+      memoBookId: a,
+      bookType: 'normal',
+      title: title,
+      createdAt: time,
+      updatedAt: time,
+      bodyJson: '{"ops":[{"insert":"正文\\n"}]}',
+    );
+    for (var index = 0; index < ids.length; index++) {
+      await repo.saveEntry(note(ids[index], '记录$index'), target);
+    }
+    final entries = await repo.getEntries(a);
+    expect(entries.map((entry) => entry.id), [ids[2], ids[1], ids[0]]);
+    expect(entries.map((entry) => entry.orderKey), [2, 1, 0]);
+    expect((await repo.watchEntries(a).first).map((entry) => entry.id), [
+      ids[2],
+      ids[1],
+      ids[0],
+    ]);
+    // 编辑旧笔记只更新时间，不改变手动顺序。
+    await repo.saveEntry(note(ids[0], '记录0-修改'), target);
+    expect((await repo.getEntries(a)).map((entry) => entry.id), [
+      ids[2],
+      ids[1],
+      ids[0],
+    ]);
+    expect((await repo.getEntries(a)).last.title, '记录0-修改');
+  });
+
+  test('普通笔记历史空顺序键排在最后，重排后写入连续降序实值', () async {
+    await repo.createBook(id: a, name: '本', type: 'normal');
+    final target = await repo.target(a);
+    final ids = [
+      b,
+      e,
+      '44444444-4444-4444-8444-444444444444',
+      '55555555-5555-4555-8555-555555555555',
+    ];
+    // 两条历史空键（按编辑时间回退）和两条实键，覆盖混合状态排序。
+    final base = DateTime(2001, 1, 1);
+    for (final (index, (id, order)) in [
+      (ids[0], null),
+      (ids[1], null),
+      (ids[2], 5),
+      (ids[3], 2),
+    ].indexed) {
+      final updated = base.add(Duration(hours: index));
+      await repo.saveEntry(
+        MemoEntry(
+          id: id,
+          memoBookId: a,
+          bookType: 'normal',
+          title: '记录$index',
+          createdAt: updated,
+          updatedAt: updated,
+          bodyJson: '{"ops":[{"insert":"正文\\n"}]}',
+          orderKey: order,
+        ),
+        target,
+        preserveTimes: true,
+      );
+    }
+    final before = await repo.getEntries(a);
+    expect(before.map((entry) => entry.id), [ids[2], ids[3], ids[1], ids[0]]);
+    expect((await repo.getEntriesByIds(ids, target)).map((entry) => entry.id), [
+      ids[2],
+      ids[3],
+      ids[1],
+      ids[0],
+    ], reason: '批量读取与列表查询顺序一致');
+    await repo.reorderEntries(target, before, [ids[0], ids[2], ids[1], ids[3]]);
+    final after = await repo.getEntries(a);
+    expect(after.map((entry) => entry.id), [ids[0], ids[2], ids[1], ids[3]]);
+    expect(after.map((entry) => entry.orderKey), [3, 2, 1, 0]);
+  });
+
+  test('普通笔记可见子集重排只替换可见位置，隐藏条目相对顺序不变', () async {
+    await repo.createBook(id: a, name: '本', type: 'normal');
+    final target = await repo.target(a);
+    final ids = [
+      b,
+      e,
+      '44444444-4444-4444-8444-444444444444',
+      '55555555-5555-4555-8555-555555555555',
+    ];
+    for (final (index, id) in ids.indexed) {
+      await repo.saveEntry(
+        MemoEntry(
+          id: id,
+          memoBookId: a,
+          bookType: 'normal',
+          title: '记录$index',
+          createdAt: time,
+          updatedAt: time,
+          bodyJson: '{"ops":[{"insert":"正文\\n"}]}',
+        ),
+        target,
+      );
+    }
+    final visible = (await repo.getEntries(a)).take(3).toList();
+    await repo.reorderEntries(target, visible, [
+      visible[1].id,
+      visible[2].id,
+      visible[0].id,
+    ]);
+    final entries = await repo.getEntries(a);
+    // 可见位置被重新排列，隐藏的第四条仍在末尾，全量规范化成连续降序键。
+    expect(entries.map((entry) => entry.id), [
+      visible[1].id,
+      visible[2].id,
+      visible[0].id,
+      ids[0],
+    ]);
+    expect(entries.map((entry) => entry.orderKey), [3, 2, 1, 0]);
+    // 过期快照不能覆盖新顺序。
+    await expectLater(
+      repo.reorderEntries(target, visible, [
+        visible[0].id,
+        visible[1].id,
+        visible[2].id,
+      ]),
+      throwsStateError,
+    );
+  });
+
+  test('卡片重排使用通用入口，顺序键规范化为从 0 升序', () async {
+    await repo.createBook(id: a, name: '账号本', type: 'credentials');
+    final target = await repo.target(a);
+    final ids = [b, e, '44444444-4444-4444-8444-444444444444'];
+    for (final (index, id) in ids.indexed) {
+      await repo.saveEntry(
+        MemoEntry(
+          id: id,
+          memoBookId: a,
+          bookType: 'credentials',
+          title: '卡片$index',
+          createdAt: time,
+          updatedAt: time,
+          bodyJson: encodeMemoFields([
+            MemoField(label: '账号', value: 'demo$index'),
+          ]),
+          orderKey: index,
+        ),
+        target,
+        preserveTimes: true,
+      );
+    }
+    final visible = await repo.getEntries(a);
+    await repo.reorderEntries(target, visible, [
+      visible[2].id,
+      visible[0].id,
+      visible[1].id,
+    ]);
+    final entries = await repo.getEntries(a);
+    expect(entries.map((entry) => entry.id), [
+      visible[2].id,
+      visible[0].id,
+      visible[1].id,
+    ]);
+    expect(entries.map((entry) => entry.orderKey), [0, 1, 2]);
+  });
+
+  test('普通笔记顺序键达到上限时新建拒绝并保留原数据', () async {
+    await repo.createBook(id: a, name: '本', type: 'normal');
+    final target = await repo.target(a);
+    await db
+        .into(db.memoEntries)
+        .insert(
+          MemoEntriesCompanion.insert(
+            id: e,
+            memoBookId: a,
+            bookType: 'normal',
+            title: '上限',
+            bodyFormat: const d.Value('delta_v1'),
+            body: const d.Value('{"ops":[{"insert":"正文\\n"}]}'),
+            orderKey: const d.Value(9223372036854775807),
+            createdAt: time,
+            updatedAt: time,
+          ),
+        );
+    await expectLater(
+      repo.saveEntry(
+        MemoEntry(
+          id: b,
+          memoBookId: a,
+          bookType: 'normal',
+          title: '新笔记',
+          createdAt: time,
+          updatedAt: time,
+          bodyJson: '{"ops":[{"insert":"正文\\n"}]}',
+        ),
+        target,
+      ),
+      throwsStateError,
+    );
+    expect((await repo.getEntries(a)).single.id, e);
   });
 }

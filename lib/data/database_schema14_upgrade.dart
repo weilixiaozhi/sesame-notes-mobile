@@ -43,11 +43,11 @@ List<Map<String, List<_RetiredColumn>>> _retiredColumnsFor(int from) => [
 extension _Schema14DatabaseUpgrade on SesameDatabase {
   /// 来源校验、结构增量、版本提交和完整性核验共用事务，任何失败都恢复原结构和所有记录。
   ///
-  /// 支持 10..14 来源：10..13 先补齐结构 14 的删列与建表，再由结构 15 步骤补分摊 UUID 列；
-  /// 14 直接执行结构 15 增量。
+  /// 支持 10..15 来源：10..13 先补齐结构 14 的删列与建表，再由结构 15 步骤补分摊 UUID 列；
+  /// 14、15 逐级执行对应增量，最后统一重建备忘录表以支持普通笔记手动顺序。
   Future<void> _upgradeDatabase(Migrator migrator, int from, int to) async {
     try {
-      if (from < 10 || from > 14 || to != currentSchemaVersion) {
+      if (from < 10 || from > 15 || to != currentSchemaVersion) {
         throw StateError('本机数据库版本不受支持，请保留原文件并使用受支持的版本处理；当前数据未修改。');
       }
       final hasRecoveryLogs = from == 10;
@@ -57,8 +57,8 @@ extension _Schema14DatabaseUpgrade on SesameDatabase {
         if (from < 13) _cloudHistoryCacheTable,
         if (from < 14) _memoMediaTable,
       };
-      const absentColumns = {
-        'transaction_splits': {_splitIdColumn},
+      final absentColumns = {
+        if (from < 15) 'transaction_splits': {_splitIdColumn},
       };
       await transaction(() async {
         // 来源校验先按“待建表尚未创建、后续列尚未添加”核对，避免合法旧库被新增结构误判为缺表。
@@ -68,14 +68,19 @@ extension _Schema14DatabaseUpgrade on SesameDatabase {
           absentTables: absentTables,
           absentColumns: absentColumns,
         );
+        // 15 与 16 的列集合相同，只能靠普通笔记旧 CHECK 识别伪装成 15 的当前结构。
+        await _requireMemoEntryOrderCheck(legacy: true);
         await _requireColumnCleanupIntegrity();
 
         // 结构 14 的删列与建表先于结构 15 的增量执行，顺序决定最终结构的唯一形态。
         if (from < 14) await _applySchema14Upgrade(migrator, from);
-        await _applySchema15Upgrade();
+        if (from < 15) await _applySchema15Upgrade();
+        await _applySchema16Upgrade(migrator);
 
         await customStatement('PRAGMA user_version=$to');
         await _requireColumnCleanupStructure(const [], false);
+        // 重建后必须已经是结构 16 的普通笔记约束，避免事务留下半迁移结构。
+        await _requireMemoEntryOrderCheck(legacy: false);
         await _requireColumnCleanupIntegrity();
         final version = await customSelect('PRAGMA user_version').getSingle();
         if (version.read<int>('user_version') != to) {
@@ -91,6 +96,20 @@ extension _Schema14DatabaseUpgrade on SesameDatabase {
       );
       rethrow;
     }
+  }
+
+  /// 按已发布结构核验 memo_entries 的普通笔记顺序键约束形态。
+  Future<void> _requireMemoEntryOrderCheck({required bool legacy}) async {
+    final rows = await customSelect(
+      "SELECT sql FROM sqlite_master WHERE type='table' AND name='memo_entries'",
+    ).get();
+    final sql = rows.isEmpty
+        ? ''
+        : rows.single.readNullable<String>('sql') ?? '';
+    final marker = legacy
+        ? legacyMemoEntryNormalOrderCheck
+        : memoEntryNormalOrderCheck;
+    if (!sql.contains(marker)) throw StateError(incompleteSchemaMessage);
   }
 
   /// 10..13 -> 14 的结构增量：删除停用列、移除恢复日志、创建云端历史缓存与图片表。

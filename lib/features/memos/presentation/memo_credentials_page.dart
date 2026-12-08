@@ -11,6 +11,7 @@ import '../../../shared/providers/default_book_actions_provider.dart';
 import '../../../shared/providers/sync_providers.dart';
 import '../../../shared/widgets/app_delete_confirm.dart';
 import '../../../shared/widgets/app_empty.dart';
+import '../../../shared/widgets/app_manual_order_list.dart';
 import '../../../shared/widgets/app_selection.dart';
 import '../../../shared/widgets/primary_header.dart';
 import '../../../shared/widgets/toast.dart';
@@ -36,12 +37,9 @@ class MemoCredentialsPage extends ConsumerStatefulWidget {
 
 class _MemoCredentialsPageState extends ConsumerState<MemoCredentialsPage> {
   int _limit = 100;
-  bool _savingOrder = false;
-  List<MemoEntry>? _orderDraft;
-  List<MemoEntry>? _gestureEntries;
-  PrivateBookTarget? _gestureTarget;
-  bool _gestureCancelled = false;
-  String? _draftBookId;
+
+  /// 手动顺序保存中：底部操作栏与下拉刷新暂时禁用。
+  bool _ordering = false;
 
   /// 当前可见卡片与多选状态：底部操作栏、批量删除和拖动排序共用。
   final _selection = AppSelectionController();
@@ -89,55 +87,35 @@ class _MemoCredentialsPageState extends ConsumerState<MemoCredentialsPage> {
     if (mounted) setState(() {});
   }
 
-  /// 拖动结束后保存完整手动顺序，期间锁定选择与拖动入口。
-  Future<void> _reorder(
-    PrivateBookTarget target,
-    List<MemoEntry> entries,
-    int oldIndex,
-    int newIndex,
+  /// 保存拖拽后的卡片顺序；手势期间目标已变化时丢弃旧顺序。
+  Future<void> _persistOrder(
+    List<MemoEntry> snapshot,
+    List<MemoEntry> reordered,
+    Object? guard,
   ) async {
-    if (_savingOrder) return;
-    if (newIndex == oldIndex) return;
-    try {
-      if (ref.read(credentialOrderTargetProvider) != target) return;
-      final draft = List<MemoEntry>.of(entries);
-      draft.insert(newIndex, draft.removeAt(oldIndex));
-      setState(() {
-        _savingOrder = true;
-        _draftBookId = target.bookId;
-        _orderDraft = draft;
-      });
-      final actions = ref.read(memoActionsProvider);
-      await actions.reorderCredentials(
-        target,
-        entries,
-        draft.map((entry) => entry.id).toList(),
-      );
-    } catch (error, stackTrace) {
-      logger.error(
-        'MemoCredentialsPage',
-        '卡片顺序保存失败',
-        safeErrorSummary(error),
-        stackTrace,
-      );
-      if (mounted && ref.read(credentialOrderTargetProvider) == target) {
-        final l = AppLocalizations.of(context);
-        showToast(
-          context,
-          error is StateError && error.message == 'MEMO_ORDER_CHANGED'
-              ? l.memoOrderChanged
-              : l.memoReorderFailed,
+    final target = guard;
+    if (target is! PrivateBookTarget) return;
+    if (ref.read(credentialOrderTargetProvider) != target) return;
+    await ref
+        .read(memoActionsProvider)
+        .reorderEntries(
+          target,
+          snapshot,
+          reordered.map((entry) => entry.id).toList(growable: false),
         );
-      }
-    } finally {
-      if (mounted) {
-        setState(() {
-          _savingOrder = false;
-          _orderDraft = null;
-          _draftBookId = null;
-        });
-      }
-    }
+  }
+
+  /// 顺序保存失败沿用既有错误码文案；成功由仓储流刷新列表。
+  void _onOrderError(Object error) {
+    logger.error('MemoCredentialsPage', '卡片顺序保存失败', safeErrorSummary(error));
+    if (!mounted) return;
+    final l = AppLocalizations.of(context);
+    showToast(
+      context,
+      error is StateError && error.message == 'MEMO_ORDER_CHANGED'
+          ? l.memoOrderChanged
+          : l.memoReorderFailed,
+    );
   }
 
   /// 选择模式底部删除入口：确认一次后批量删除当前选中的卡片。
@@ -170,31 +148,13 @@ class _MemoCredentialsPageState extends ConsumerState<MemoCredentialsPage> {
     }
   });
 
-  /// 选择模式内的卡片：单击切换选中，长按由拖动监听器接管排序。
-  Widget _card(BuildContext context, MemoEntry entry) => MemoEntryTile(
-    entry: entry,
-    selectionMode: _selection.active,
-    selected: _selection.contains(entry.id),
-    onSelectionChanged: () => _selection.toggle(entry.id),
-    onTap: () => openMemoEntry(context, ref, entry),
-    onLongPress: () => _selection.enter(entry.id),
-  );
-
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    final displayedTarget = ref.watch(credentialOrderTargetProvider);
     ref.listen(credentialOrderTargetProvider, (previous, next) {
       if (previous == next) return;
       // 切账号、重登、切本或同步绑定变化都会使原手势与选中项失效。
-      if (_gestureTarget != null) _gestureCancelled = true;
-      _gestureEntries = null;
-      _gestureTarget = null;
       _selection.exit();
-      setState(() {
-        _orderDraft = null;
-        _draftBookId = null;
-      });
     });
     // 列表查询绑定当前账号密码本，普通备忘本不会改变这里的内容。
     final book = ref.watch(currentCredentialBookProvider).value;
@@ -238,93 +198,69 @@ class _MemoCredentialsPageState extends ConsumerState<MemoCredentialsPage> {
                           ),
                         ),
                         data: (entries) {
-                          final rows = _draftBookId == bookId
-                              ? _orderDraft ?? entries
-                              : entries;
                           _visibleEntries = entries;
                           _selection.syncAvailable(
-                            rows.map((entry) => entry.id),
+                            entries.map((entry) => entry.id),
                           );
-                          return RefreshIndicator(
-                            onRefresh: _savingOrder ? () async {} : _refresh,
-                            child: ReorderableListView.builder(
-                              buildDefaultDragHandles: false,
-                              physics: const AlwaysScrollableScrollPhysics(),
-                              padding: EdgeInsets.fromLTRB(
-                                widget.embedded
-                                    ? AppDimens.domainPageInset
-                                    : AppDimens.p8,
-                                0,
-                                widget.embedded
-                                    ? AppDimens.domainPageInset
-                                    : AppDimens.p8,
-                                widget.embedded
-                                    ? AppDimens.domainBottomClearance
-                                    : AppDimens.p16,
+                          final padding = EdgeInsets.fromLTRB(
+                            widget.embedded
+                                ? AppDimens.domainPageInset
+                                : AppDimens.p8,
+                            0,
+                            widget.embedded
+                                ? AppDimens.domainPageInset
+                                : AppDimens.p8,
+                            widget.embedded
+                                ? AppDimens.domainBottomClearance
+                                : AppDimens.p16,
+                          );
+                          if (entries.isEmpty) {
+                            return RefreshIndicator(
+                              onRefresh: _ordering ? () async {} : _refresh,
+                              child: ListView(
+                                physics: const AlwaysScrollableScrollPhysics(),
+                                padding: padding,
+                                children: [AppEmpty(text: l.memoNoEntries)],
                               ),
-                              header: entries.isEmpty
-                                  ? AppEmpty(text: l.memoNoEntries)
-                                  : null,
-                              onReorderStart: (_) {
-                                _gestureCancelled = false;
-                                _gestureEntries = List.of(entries);
-                                _gestureTarget = displayedTarget;
+                            );
+                          }
+                          return RefreshIndicator(
+                            onRefresh: _ordering ? () async {} : _refresh,
+                            child: AppManualOrderList<MemoEntry>(
+                              entries: entries,
+                              idOf: (entry) => entry.id,
+                              selection: _selection,
+                              padding: padding,
+                              captureGuard: () =>
+                                  ref.read(credentialOrderTargetProvider),
+                              isGuardCurrent: (guard) =>
+                                  guard ==
+                                  ref.read(credentialOrderTargetProvider),
+                              onPersistOrder: _persistOrder,
+                              onOrderError: _onOrderError,
+                              onSavingChanged: (saving) {
+                                if (mounted) setState(() => _ordering = saving);
                               },
-                              onReorderItem: (oldIndex, newIndex) {
-                                if (_gestureCancelled) {
-                                  _gestureCancelled = false;
-                                  return;
-                                }
-                                // 无拖动手势的辅助功能重排使用当前渲染快照。
-                                final snapshot = _gestureEntries ?? entries;
-                                final target =
-                                    _gestureTarget ?? displayedTarget;
-                                _gestureEntries = null;
-                                _gestureTarget = null;
-                                if (target == null) return;
-                                unawaited(
-                                  _reorder(
-                                    target,
-                                    snapshot,
-                                    oldIndex,
-                                    newIndex,
+                              rowBuilder:
+                                  (
+                                    context,
+                                    entry, {
+                                    required selecting,
+                                    required selected,
+                                    required onSelectionChanged,
+                                    required onLongPress,
+                                  }) => MemoEntryTile(
+                                    entry: entry,
+                                    selectionMode: selecting,
+                                    selected: selected,
+                                    onSelectionChanged: onSelectionChanged,
+                                    onTap: () =>
+                                        openMemoEntry(context, ref, entry),
+                                    onLongPress: onLongPress,
                                   ),
-                                );
-                              },
-                              itemCount: rows.length,
-                              itemBuilder: (context, index) {
-                                final entry = rows[index];
-                                final selecting = _selection.active;
-                                // 选择模式在行尾提供排序把手，长按把手才进入拖动排序。
-                                return Row(
-                                  key: ValueKey(entry.id),
-                                  children: [
-                                    Expanded(child: _card(context, entry)),
-                                    if (selecting && rows.length > 1)
-                                      SizedBox(
-                                        width: kMinInteractiveDimension,
-                                        height: kMinInteractiveDimension,
-                                        child:
-                                            ReorderableDelayedDragStartListener(
-                                              index: index,
-                                              enabled: !_savingOrder,
-                                              child: Tooltip(
-                                                message: l.memoReorder,
-                                                child: const Center(
-                                                  child: Icon(
-                                                    AppIcons.dragHandle,
-                                                    size: AppDimens.icon20,
-                                                  ),
-                                                ),
-                                              ),
-                                            ),
-                                      ),
-                                  ],
-                                );
-                              },
                               footer: entries.length >= _limit
                                   ? TextButton(
-                                      onPressed: _savingOrder
+                                      onPressed: _ordering
                                           ? null
                                           : () => setState(() => _limit += 100),
                                       child: Text(l.memoMore),
@@ -338,20 +274,14 @@ class _MemoCredentialsPageState extends ConsumerState<MemoCredentialsPage> {
         ],
       ),
       bottomNavigationBar: _selection.active
-          ? Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (_savingOrder) const LinearProgressIndicator(),
-                AppSelectionActionBar(
-                  controller: _selection,
-                  onDelete: _confirmDeleteSelected,
-                  busy: _savingOrder,
-                  hint: _selection.availableIds.length > 1
-                      ? l.memoReorderHint
-                      : null,
-                  includeBottomSafeArea: !widget.embedded,
-                ),
-              ],
+          ? AppSelectionActionBar(
+              controller: _selection,
+              onDelete: _confirmDeleteSelected,
+              busy: _ordering,
+              hint: _selection.availableIds.length > 1
+                  ? l.memoReorderHint
+                  : null,
+              includeBottomSafeArea: !widget.embedded,
             )
           : null,
     );

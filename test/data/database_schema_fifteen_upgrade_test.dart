@@ -16,12 +16,12 @@ SesameDatabase _database(sql.Database raw) => SesameDatabase.withExecutor(
   NativeDatabase.opened(raw, closeUnderlyingOnClose: false),
 );
 
-/// 只声明结构 14 的旧客户端，迁移回调按旧版本策略拒绝更新结构的数据库。
-class _SchemaFourteenClientDatabase extends SesameDatabase {
-  _SchemaFourteenClientDatabase(super.executor) : super.withExecutor();
+/// 只声明结构 15 的旧客户端，迁移回调按旧版本策略拒绝更新结构的数据库。
+class _SchemaFifteenClientDatabase extends SesameDatabase {
+  _SchemaFifteenClientDatabase(super.executor) : super.withExecutor();
 
   @override
-  int get schemaVersion => 14;
+  int get schemaVersion => 15;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -31,7 +31,7 @@ class _SchemaFourteenClientDatabase extends SesameDatabase {
   );
 }
 
-/// 通过真实文件、后台连接和失败回滚验证结构 15 的增量边界。
+/// 通过真实文件、后台连接和失败回滚验证结构 15、16 的增量边界。
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late Directory directory;
@@ -54,7 +54,7 @@ void main() {
     }
   });
 
-  test('结构14升级到15只补分摊UUID列与索引，业务行和既有结构保持原值', () async {
+  test('结构14升级到16补齐分摊UUID列并按新约束重建备忘录表', () async {
     final file = File(p.join(directory.path, 'from14.sqlite'));
     await createSchemaUpgradeDatabaseFixture(file, 14);
     final raw = sql.sqlite3.open(file.path);
@@ -98,6 +98,19 @@ void main() {
         contains('UNIQUE INDEX'),
         reason: '既有分摊唯一键不变',
       );
+      final memoTable =
+          raw
+                  .select(
+                    "SELECT sql FROM sqlite_master WHERE type='table' AND name='memo_entries'",
+                  )
+                  .single['sql']
+              as String;
+      expect(
+        memoTable,
+        contains(memoEntryNormalOrderCheck),
+        reason: '普通笔记分支允许非负顺序键，空键继续兼容旧数据',
+      );
+      expect(memoTable, isNot(contains(legacyMemoEntryNormalOrderCheck)));
 
       final split = await db.select(db.transactionSplits).getSingle();
       expect(
@@ -112,7 +125,7 @@ void main() {
         reason: '打开连接后外键约束生效',
       );
     } catch (error, stack) {
-      logger.error('SchemaFifteenTest', '结构14升级到15验证失败', error, stack);
+      logger.error('SchemaFifteenTest', '结构14升级到16验证失败', error, stack);
       rethrow;
     } finally {
       await db.close();
@@ -120,7 +133,7 @@ void main() {
     }
   });
 
-  test('结构13经结构14链路升级到15，图片表与UUID列同时补齐且业务行保留', () async {
+  test('结构13经结构14链路升级到16，图片表、UUID列与备忘录重建同时生效', () async {
     final file = File(p.join(directory.path, 'from13.sqlite'));
     await createSchemaUpgradeDatabaseFixture(file, 13);
     final raw = sql.sqlite3.open(file.path);
@@ -160,9 +173,17 @@ void main() {
         (await db.select(db.transactionSplits).getSingle()).splitId,
         isNull,
       );
+      expect(
+        raw
+            .select(
+              "SELECT name FROM sqlite_master WHERE type='trigger' AND tbl_name='memo_entries'",
+            )
+            .map((row) => row['name']),
+        contains('memo_entry_parent_immutable'),
+      );
       expect(raw.select('PRAGMA quick_check').single.values.single, 'ok');
     } catch (error, stack) {
-      logger.error('SchemaFifteenTest', '结构13升级到15验证失败', error, stack);
+      logger.error('SchemaFifteenTest', '结构13升级到16验证失败', error, stack);
       rethrow;
     } finally {
       await db.close();
@@ -170,7 +191,7 @@ void main() {
     }
   });
 
-  test('结构15索引已占用时增量迁移整体回滚，版本与结构均保持来源状态', () async {
+  test('结构15增量索引已占用时整条链整体回滚，版本与结构均保持来源状态', () async {
     final file = File(p.join(directory.path, 'rollback.sqlite'));
     await createSchemaUpgradeDatabaseFixture(file, 14);
     final raw = sql.sqlite3.open(file.path);
@@ -221,7 +242,7 @@ void main() {
     }
   });
 
-  test('结构15缺少UUID列时按当前版本拒绝打开，不自动补结构', () async {
+  test('结构16版本缺少UUID列时按当前版本拒绝打开，不自动补结构', () async {
     final file = File(p.join(directory.path, 'missing-column.sqlite'));
     await createSchemaUpgradeDatabaseFixture(file, 14);
     final raw = sql.sqlite3.open(file.path);
@@ -243,7 +264,7 @@ void main() {
     }
   });
 
-  test('旧14客户端打开15库安全拒绝，版本、结构与数据均不改写', () async {
+  test('旧15客户端打开16库安全拒绝，版本、结构与数据均不改写', () async {
     final file = File(p.join(directory.path, 'old-client.sqlite'));
     await createSchemaUpgradeDatabaseFixture(file, 14);
     final upgraded = SesameDatabase.withExecutor(NativeDatabase(file));
@@ -253,7 +274,7 @@ void main() {
       await upgraded.close();
     }
     final raw = sql.sqlite3.open(file.path);
-    final oldClient = _SchemaFourteenClientDatabase(
+    final oldClient = _SchemaFifteenClientDatabase(
       NativeDatabase.opened(raw, closeUnderlyingOnClose: false),
     );
     try {

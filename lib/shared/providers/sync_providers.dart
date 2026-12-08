@@ -141,6 +141,12 @@ final syncServiceProvider = Provider<SyncService>((ref) {
         serverCapabilities.stableIdsSupported(
           ref.read(apiConfigProvider).baseUrl,
         ),
+    // 普通笔记顺序键只在服务端回显级别 >= 2 时进入报文，旧服务端按能力投影。
+    supportsMemoNormalOrder: () =>
+        ref.mounted &&
+        serverCapabilities.memoNormalOrderSupported(
+          ref.read(apiConfigProvider).baseUrl,
+        ),
     downloadStore: ref.watch(cloudLedgerDownloadStoreProvider),
   );
 });

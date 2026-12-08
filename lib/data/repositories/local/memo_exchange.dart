@@ -262,6 +262,23 @@ extension MemoExchange on MemoRepository {
             .get();
     final bySource = {for (final r in receipts) r.sourceEntryId: r};
     final bookHash = memoFingerprint(source.json);
+    final normalEntries = [
+      for (final e in source.entries)
+        if (!e.isCard && bySource[e.id] == null) e,
+    ];
+    // 普通笔记按源文件顺序形成新的置顶顺序块：最大活动键之上连续分配，
+    // 源文件第一条（展示最上）取得最大键，导入后视觉顺序与文件一致。
+    final normalOrders = <String, int>{};
+    if (normalEntries.isNotEmpty) {
+      final lastOrder = await _maxNormalOrderKey(book.id);
+      if (lastOrder > 9223372036854775807 - normalEntries.length) {
+        throw StateError('MEMO_ORDER_CAPACITY');
+      }
+      var nextOrder = lastOrder + normalEntries.length;
+      for (final entry in normalEntries) {
+        normalOrders[entry.id] = nextOrder--;
+      }
+    }
     Future<void> receipt(String sourceId, String hash, String? localId) => db
         .into(db.memoImportReceipts)
         .insert(
@@ -287,7 +304,7 @@ extension MemoExchange on MemoRepository {
         continue;
       }
       final id = const Uuid().v4();
-      // 不传入源 orderKey，整批按已排序的源顺序追加；内容时间仍原样保留。
+      // 卡片保持追加语义；普通笔记使用上面分配的置顶顺序块，内容时间仍原样保留。
       await saveEntry(
         MemoEntry(
           id: id,
@@ -295,6 +312,7 @@ extension MemoExchange on MemoRepository {
           bookType: book.type,
           title: e.title,
           bodyJson: e.bodyJson,
+          orderKey: normalOrders[e.id],
           createdAt: e.createdAt,
           updatedAt: e.updatedAt,
           sourceEntryId: e.id,

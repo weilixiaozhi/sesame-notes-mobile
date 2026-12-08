@@ -52,7 +52,10 @@ class MemoEntry {
   final String? previewText;
   final bool isSummary;
   final String? bodyJson, sourceEntryId, sourceConflictId;
-  final int? orderKey, serverRevision;
+
+  /// 手动顺序键：账号密码卡片升序、普通笔记降序展示；空值保留给历史普通笔记。
+  final int? orderKey;
+  final int? serverRevision;
   final DateTime createdAt, updatedAt;
   final DateTime? deletedAt;
   const MemoEntry({
@@ -97,7 +100,11 @@ class MemoEntry {
         throw const FormatException('MEMO_CARD_FIELDS');
       }
     } else {
-      if (orderKey != null) throw const FormatException('MEMO_NOTE_FIELDS');
+      // 普通笔记允许为空顺序键：兼容旧数据、旧客户端同步与交换文件导入；
+      // 非空时必须是可持久化的非负整数。
+      if (orderKey != null && orderKey! < 0) {
+        throw const FormatException('MEMO_NOTE_FIELDS');
+      }
       try {
         validateMemoDelta(body);
       } catch (_) {

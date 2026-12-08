@@ -32,6 +32,8 @@ class MemoJsonBook {
           'source_entry_id': e.id,
           'source_book_id': book.id,
           ...e.payload,
+          // 普通笔记顺序由 entries 数组顺序表达，导出文件沿用 v2 的空顺序键。
+          if (!e.isCard) 'order_key': null,
           // 字段 ID 只在本机与服务端之间使用，交换文件保持旧客户端的字段形状。
           if (e.isCard) 'body': memoFieldsBodyForExport(e.body),
         },
@@ -136,16 +138,14 @@ class MemoJsonDocument {
           }
           int? order;
           if (card) {
-            if (e['order_key'] is! String ||
-                !RegExp(
-                  r'^(0|[1-9][0-9]*)$',
-                ).hasMatch(e['order_key'] as String)) {
-              throw const FormatException();
-            }
-            order = int.tryParse(e['order_key'] as String);
-            if (order == null || order < 0) throw const FormatException();
+            final parsed = _orderKey(e['order_key']);
+            if (parsed == null) throw const FormatException();
+            order = parsed;
           } else if (e['order_key'] != null) {
-            throw const FormatException();
+            // 普通笔记兼容旧文件的空键与新版本客户端的非负 int64 顺序键。
+            final parsed = _orderKey(e['order_key']);
+            if (parsed == null) throw const FormatException();
+            order = parsed;
           }
           final entry = MemoEntry(
             id: entryId,
@@ -160,15 +160,21 @@ class MemoJsonDocument {
           entry.validate();
           entries.add(entry);
         }
-        entries.sort(
-          (a, b) => book.type == 'credentials'
-              ? (a.orderKey!.compareTo(b.orderKey!) != 0
-                    ? a.orderKey!.compareTo(b.orderKey!)
-                    : a.id.compareTo(b.id))
-              : (b.createdAt.compareTo(a.createdAt) != 0
-                    ? b.createdAt.compareTo(a.createdAt)
-                    : a.id.compareTo(b.id)),
-        );
+        if (book.type == 'credentials') {
+          entries.sort(
+            (a, b) => a.orderKey!.compareTo(b.orderKey!) != 0
+                ? a.orderKey!.compareTo(b.orderKey!)
+                : a.id.compareTo(b.id),
+          );
+        } else if (entries.every((entry) => entry.orderKey != null)) {
+          // 全部条目带顺序键时按展示方向排序：普通笔记数值越大越靠上。
+          entries.sort(
+            (a, b) => b.orderKey!.compareTo(a.orderKey!) != 0
+                ? b.orderKey!.compareTo(a.orderKey!)
+                : a.id.compareTo(b.id),
+          );
+        }
+        // 普通笔记只要存在空顺序键，entries 数组顺序就是唯一顺序信号，保持原顺序。
         books.add(MemoJsonBook(book, entries));
       }
       return MemoJsonDocument(
@@ -200,10 +206,13 @@ class MemoJsonDocument {
       _id(entry.id);
       _time(wireTimestamp(entry.createdAt));
       _time(wireTimestamp(entry.updatedAt));
+      final orderKey = entry.orderKey;
       if (!ids.add(entry.id) ||
           entry.memoBookId != book.id ||
           entry.bookType != book.type ||
-          (entry.isCard && (entry.orderKey == null || entry.orderKey! < 0))) {
+          // 普通笔记允许历史空顺序键；任何类型的负顺序键都不合法，卡片必须有顺序键。
+          (orderKey != null && orderKey < 0) ||
+          (entry.isCard && orderKey == null)) {
         throw const FormatException('memo identity');
       }
       if (entry.bodyJson == null) throw const FormatException('memo body');
@@ -218,6 +227,15 @@ class MemoJsonDocument {
       throw const FormatException();
     }
     return value;
+  }
+
+  /// 解析非负十进制 int64 顺序键字符串；空值、负数、前导零与越界值统一返回 null。
+  static int? _orderKey(Object? value) {
+    if (value is! String || !RegExp(r'^(0|[1-9][0-9]*)$').hasMatch(value)) {
+      return null;
+    }
+    final parsed = int.tryParse(value);
+    return parsed == null || parsed < 0 ? null : parsed;
   }
 
   static String _id(Object? v) {

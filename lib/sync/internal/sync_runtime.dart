@@ -12,6 +12,9 @@ import 'package:sesame_notes/data/db.dart'
     hide Transaction, Category, RecurringTransaction, ExchangeRateOverride;
 import 'package:sesame_notes/sync/models/sync_domain.dart';
 
+/// 未注入服务端能力查询时按旧服务端处理：普通笔记不对外发送非空顺序键。
+bool _unsupportedMemoNormalOrder() => false;
+
 /// 共享协议编解码、账号守卫、游标与原子写入基础能力。
 class SyncRuntime {
   /// 固定本次服务创建时的会话代次，不能在首次请求时重新绑定身份。
@@ -22,9 +25,12 @@ class SyncRuntime {
     required this.currentAccountIdGetter,
     required this.sessionGenerationGetter,
     required this.supportsStableIds,
+    bool Function()? supportsMemoNormalOrder,
     required int? generation,
     this.apiOverride,
-  }) : _sessionGeneration = generation;
+  }) : _sessionGeneration = generation,
+       supportsMemoNormalOrder =
+           supportsMemoNormalOrder ?? _unsupportedMemoNormalOrder;
   final SesameApiClient client;
   final SesameDatabase db;
   final String deviceId;
@@ -34,6 +40,9 @@ class SyncRuntime {
 
   /// 服务端是否采纳稳定标识；推送正文构造点据此决定是否携带分摊与字段 id。
   final bool Function() supportsStableIds;
+
+  /// 服务端是否采纳普通笔记非空顺序键；推送正文与远端落库都读取这一判定。
+  final bool Function() supportsMemoNormalOrder;
 
   final int? _sessionGeneration;
 

@@ -24,6 +24,10 @@ class _EchoAdapter implements HttpClientAdapter {
 
 void main() {
   group('服务端能力状态', () {
+    test('当前客户端能力级别为 2，level2 同时包含 level1 能力', () {
+      expect(currentClientLevel, 2);
+    });
+
     test('回显 1 才支持稳定标识，回显消失后按 0 处理', () {
       final capabilities = ServerCapabilities();
       expect(
@@ -31,13 +35,27 @@ void main() {
         isFalse,
         reason: '尚未观察到回显时按旧服务端处理',
       );
+      expect(
+        capabilities.memoNormalOrderSupported('https://api.test'),
+        isFalse,
+        reason: '顺序键能力要求回显级别 >= 2',
+      );
 
       capabilities.observe('https://api.test', '1');
       expect(capabilities.levelFor('https://api.test'), 1);
       expect(capabilities.stableIdsSupported('https://api.test'), isTrue);
+      expect(
+        capabilities.memoNormalOrderSupported('https://api.test'),
+        isFalse,
+        reason: '级别 1 服务端不接受普通笔记非空顺序键',
+      );
 
       capabilities.observe('https://api.test', '0');
       expect(capabilities.stableIdsSupported('https://api.test'), isFalse);
+      expect(
+        capabilities.memoNormalOrderSupported('https://api.test'),
+        isFalse,
+      );
 
       capabilities.observe('https://api.test', '1');
       capabilities.observe('https://api.test', null);
@@ -45,6 +63,20 @@ void main() {
         capabilities.levelFor('https://api.test'),
         0,
         reason: '响应不再回显说明服务端按 0 采纳',
+      );
+    });
+
+    test('回显 2 时稳定标识与普通笔记顺序键同时可用', () {
+      final capabilities = ServerCapabilities();
+      capabilities.observe('https://api.test', '2');
+      expect(capabilities.stableIdsSupported('https://api.test'), isTrue);
+      expect(capabilities.memoNormalOrderSupported('https://api.test'), isTrue);
+
+      capabilities.observe('https://api.test', '1');
+      expect(
+        capabilities.memoNormalOrderSupported('https://api.test'),
+        isFalse,
+        reason: '能力随最近一次回显降级',
       );
     });
 
@@ -62,11 +94,21 @@ void main() {
 
     test('按 origin 隔离，路径不影响缓存', () {
       final capabilities = ServerCapabilities();
-      capabilities.observe('https://api.test', '1');
+      capabilities.observe('https://api.test', '2');
       expect(capabilities.stableIdsSupported('https://api.test/v1'), isTrue);
-      expect(capabilities.stableIdsSupported('https://other.test'), isFalse);
-      expect(capabilities.stableIdsSupported('https://api.test:8443'), isFalse);
-      expect(capabilities.stableIdsSupported(''), isFalse);
+      expect(
+        capabilities.memoNormalOrderSupported('https://api.test/v1'),
+        isTrue,
+      );
+      expect(
+        capabilities.memoNormalOrderSupported('https://other.test'),
+        isFalse,
+      );
+      expect(
+        capabilities.memoNormalOrderSupported('https://api.test:8443'),
+        isFalse,
+      );
+      expect(capabilities.memoNormalOrderSupported(''), isFalse);
     });
   });
 
@@ -75,14 +117,19 @@ void main() {
       final capabilities = ServerCapabilities();
       final dio = Dio(BaseOptions(baseUrl: 'https://one.test'));
       dio.httpClientAdapter = _EchoAdapter({
-        clientLevelHeader: ['1'],
+        clientLevelHeader: ['2'],
       });
       dio.interceptors.add(ServerCapabilityInterceptor(capabilities));
 
       await dio.get<dynamic>('/api/v1/auth/session');
 
-      expect(capabilities.levelFor('https://one.test'), 1);
-      expect(capabilities.stableIdsSupported('https://two.test'), isFalse);
+      expect(capabilities.levelFor('https://one.test'), 2);
+      expect(capabilities.stableIdsSupported('https://one.test'), isTrue);
+      expect(capabilities.memoNormalOrderSupported('https://one.test'), isTrue);
+      expect(
+        capabilities.memoNormalOrderSupported('https://two.test'),
+        isFalse,
+      );
     });
 
     test('错误响应同样参与能力判定：回显缺失回退为 0', () async {

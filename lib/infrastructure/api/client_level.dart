@@ -2,18 +2,22 @@ import 'package:dio/dio.dart';
 import 'package:sesame_notes/core/logging/logger_service.dart';
 
 /// 当前客户端能力级别；服务端据此投影与合并当前客户端无法识别的未来字段。
-const currentClientLevel = 1;
+const currentClientLevel = 2;
 
 /// 能力级别头名称：请求携带客户端级别，响应回显服务端实际采纳的级别。
 const clientLevelHeader = 'x-sesame-client-level';
 
 /// 服务端能力状态：按服务端 origin 缓存响应回显的实际采纳级别。
 ///
-/// 只有服务端明确回显 `>= 1` 时才理解分摊与账号字段的稳定标识；旧服务端、
-/// 中间层剥离回显或尚未收到响应时都按 0 处理，上报载荷不得携带稳定标识。
+/// 只有服务端明确回显 `>= 1` 时才理解分摊与账号字段的稳定标识；回显 `>= 2`
+/// 时才理解普通笔记的非空顺序键。旧服务端、中间层剥离回显或尚未收到响应时
+/// 都按 0 处理，上报载荷不得携带对应能力字段。
 class ServerCapabilities {
   /// 支持稳定标识所需的最低服务端能力级别。
   static const stableIdLevel = 1;
+
+  /// 支持普通笔记非空 order_key 所需的最低服务端能力级别。
+  static const memoNormalOrderLevel = 2;
 
   /// 每个 origin 最近一次观察到的采纳级别。
   final Map<String, int> _levels = <String, int>{};
@@ -33,6 +37,10 @@ class ServerCapabilities {
 
   /// 稳定标识是否可用：载荷构造点只读取这一判定，不试错、不重试。
   bool stableIdsSupported(String baseUrl) => levelFor(baseUrl) >= stableIdLevel;
+
+  /// 普通笔记非空顺序键是否可用：级别 2 同时包含级别 1 的稳定标识能力。
+  bool memoNormalOrderSupported(String baseUrl) =>
+      levelFor(baseUrl) >= memoNormalOrderLevel;
 
   /// 只接受十进制整数；重复头或代理拼出的其他形状一律按 0 处理。
   static int _parseLevel(String? echo) {

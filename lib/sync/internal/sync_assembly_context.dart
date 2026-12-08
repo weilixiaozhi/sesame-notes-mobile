@@ -25,6 +25,9 @@ import 'operations_handler.dart';
 /// 未注入服务端能力查询时按旧服务端处理：上报载荷不携带稳定标识。
 bool _unsupportedStableIds() => false;
 
+/// 未注入服务端能力查询时按旧服务端处理：普通笔记不读写非空顺序键。
+bool _unsupportedMemoNormalOrder() => false;
+
 /// 同步装配的共享依赖及窄协作端口，不引用具体装配实现。
 abstract class SyncAssemblyContext {
   final SesameApiClient client;
@@ -58,6 +61,12 @@ abstract class SyncAssemblyContext {
   /// 推送正文构造点只读取这一判定：能力未知或为 0 时省略分摊与账号字段的稳定标识。
   final bool Function() supportsStableIds;
 
+  /// 查询服务端是否采纳普通笔记非空顺序键；未注入时按旧服务端处理。
+  ///
+  /// 推送正文与远端落库只读取这一判定：能力未知或低于 2 时不上报非空
+  /// order_key，且远端缺失顺序时保留本地已有顺序。
+  final bool Function() supportsMemoNormalOrder;
+
   /// 会话代次把同账号退出后重新登录与原会话区分开，防止迟到响应落库。
   final int Function()? sessionGenerationGetter;
 
@@ -81,8 +90,11 @@ abstract class SyncAssemblyContext {
     this.sessionGenerationGetter,
     this.downloadStore,
     bool Function()? supportsStableIds,
+    bool Function()? supportsMemoNormalOrder,
   }) : capturedGeneration = sessionGenerationGetter?.call(),
-       supportsStableIds = supportsStableIds ?? _unsupportedStableIds;
+       supportsStableIds = supportsStableIds ?? _unsupportedStableIds,
+       supportsMemoNormalOrder =
+           supportsMemoNormalOrder ?? _unsupportedMemoNormalOrder;
 
   /// 所有处理器共享同一数据库、协议客户端和创建时的账号守卫。
   late final SyncRuntime runtime = SyncRuntime(
@@ -93,6 +105,7 @@ abstract class SyncAssemblyContext {
     currentAccountIdGetter: currentAccountIdGetter,
     sessionGenerationGetter: sessionGenerationGetter,
     supportsStableIds: supportsStableIds,
+    supportsMemoNormalOrder: supportsMemoNormalOrder,
     generation: capturedGeneration,
   );
 

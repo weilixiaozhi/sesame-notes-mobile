@@ -12,6 +12,7 @@ import 'package:sesame_notes/features/settings/domain/backup_manifest.dart';
 import 'package:sesame_notes/features/settings/infrastructure/backup_import_service.dart';
 import 'package:sesame_notes/features/settings/infrastructure/backup_schema.dart';
 
+import '../../helpers/schema_upgrade_database_fixture.dart';
 import '../../helpers/test_isolation.dart';
 
 final _sourceVersionTime = DateTime.utc(2026, 10, 10, 12, 0, 0, 947);
@@ -80,6 +81,10 @@ Future<({File sqlite, File backup, BackupManifest manifest})> _backupFixture(
           'dbSchemaVersion',
           '无对应的备份夹具',
         );
+      }
+      // 旧备份的备忘录表按结构 15 之前的发布形态重建，普通笔记顺序键只允许为空。
+      if (dbSchemaVersion < 16) {
+        downgradeMemoEntriesToLegacyStructure(raw);
       }
       if (dbSchemaVersion < 15) {
         raw.execute('DROP INDEX idx_transaction_splits_split');
@@ -210,7 +215,7 @@ void main() {
 
   test('备份恢复窗口覆盖结构13到当前结构，窗口外版本拒绝', () {
     expect(minimumRestorableBackupSchema, 13);
-    for (final version in [13, 14, currentSchemaVersion]) {
+    for (final version in [13, 14, 15, currentSchemaVersion]) {
       expect(supportsBackupSchema(version), isTrue, reason: '结构$version');
     }
     for (final version in [
@@ -294,8 +299,8 @@ void main() {
     }
   });
 
-  for (final version in [13, 14]) {
-    test('结构$version备份可打开并恢复业务数据与分摊行，缺失增量列不影响读取', () async {
+  for (final version in [13, 14, 15]) {
+    test('结构$version备份可打开并恢复业务数据与分摊行，增量差异不影响读取', () async {
       final fixture = await _backupFixture(
         workspace,
         includeAccountingRequests: true,
@@ -321,7 +326,11 @@ void main() {
             .select(live.transactionSplits)
             .getSingle();
         expect(restoredSplit.amount, '6.17');
-        expect(restoredSplit.splitId, isNull, reason: '旧备份没有服务端分摊 UUID');
+        if (version < 15) {
+          expect(restoredSplit.splitId, isNull, reason: '旧备份没有服务端分摊 UUID');
+        } else {
+          expect(restoredSplit.splitId, _sourceSplitId);
+        }
         expect(await live.select(live.cloudRecordEditHistories).get(), isEmpty);
       } finally {
         await session.close();

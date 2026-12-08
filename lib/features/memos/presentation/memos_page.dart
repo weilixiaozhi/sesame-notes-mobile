@@ -5,12 +5,10 @@ import 'package:sesame_notes/features/memos/application/memo_actions.dart';
 import 'package:sesame_notes/features/memos/presentation/memo_entry_actions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
 
 import '../../../shared/presentation/minimum_refresh_duration.dart';
 
 import '../../../shared/widgets/app_pull_to_refresh.dart';
-import '../../../shared/widgets/list_section_header.dart';
 
 import '../../../shared/widgets/toast.dart';
 
@@ -23,6 +21,7 @@ import '../../../shared/providers/sync_providers.dart';
 import '../../../shared/widgets/app_delete_confirm.dart';
 import '../../../shared/widgets/app_empty.dart';
 
+import '../../../shared/widgets/app_manual_order_list.dart';
 import '../../../shared/widgets/app_selection.dart';
 import '../../../shared/widgets/app_status_banner.dart';
 
@@ -37,26 +36,6 @@ import 'widgets/memo_entry_tile.dart';
 
 enum MemoPageKind { home, tools }
 
-/// 列表只保存分组标题和摘要引用，实际卡片由可见行构建器创建。
-sealed class _MemoListRow {
-  /// 平铺行描述不持有页面或渲染对象。
-  const _MemoListRow();
-}
-
-/// 月份分组标题占用一个列表行。
-class _MemoMonthRow extends _MemoListRow {
-  /// 保存当前分组的月份标签。
-  const _MemoMonthRow(this.month);
-  final String month;
-}
-
-/// 摘要行复用仓储返回的不可变记录。
-class _MemoEntryRow extends _MemoListRow {
-  /// 保存当前行对应的备忘摘要。
-  const _MemoEntryRow(this.entry);
-  final MemoEntry entry;
-}
-
 /// 首页和工具页共用当前本入口与摘要查询。
 class MemosPage extends ConsumerStatefulWidget {
   final MemoPageKind kind;
@@ -69,6 +48,9 @@ class _MemosPageState extends ConsumerState<MemosPage> {
   int _limit = 100;
   bool _retrying = false;
   bool get _tools => widget.kind == MemoPageKind.tools;
+
+  /// 手动顺序保存中：底部操作栏与分页入口暂时禁用。
+  bool _ordering = false;
 
   /// 当前可见条目与多选状态：底部操作栏和列表行共用同一份数据。
   final _selection = AppSelectionController();
@@ -203,14 +185,56 @@ class _MemosPageState extends ConsumerState<MemosPage> {
     }
   }
 
+  /// 保存拖拽后的普通备忘顺序；手势期间切本时丢弃旧顺序。
+  Future<void> _persistOrder(
+    List<MemoEntry> snapshot,
+    List<MemoEntry> reordered,
+    Object? guard,
+  ) async {
+    final bookId = guard;
+    if (bookId is! String) return;
+    if (ref.read(currentMemoBookIdProvider).value != bookId) return;
+    final actions = ref.read(memoActionsProvider);
+    final target = await actions.target(bookId);
+    if (ref.read(currentMemoBookIdProvider).value != bookId) return;
+    await actions.reorderEntries(
+      target,
+      snapshot,
+      reordered.map((entry) => entry.id).toList(growable: false),
+    );
+  }
+
+  /// 顺序保存失败沿用既有错误码文案；成功由仓储流刷新列表。
+  void _onOrderError(Object error) {
+    logger.error('MemosHome', '备忘顺序保存失败', safeErrorSummary(error));
+    if (!mounted) return;
+    final l = AppLocalizations.of(context);
+    showToast(
+      context,
+      error is StateError && error.message == 'MEMO_ORDER_CHANGED'
+          ? l.memoOrderChanged
+          : l.memoReorderFailed,
+    );
+  }
+
+  /// 顺序保存期间的占位刷新：不发起请求也不展示结果。
+  Future<String?> _skipRefresh() async => null;
+
   /// 摘要卡片统一承接详情打开、长按进入选择与选择态切换。
-  Widget _entryTile(MemoEntry entry) => MemoEntryTile(
+  Widget _entryTile(
+    BuildContext context,
+    MemoEntry entry, {
+    required bool selecting,
+    required bool selected,
+    required VoidCallback onSelectionChanged,
+    required VoidCallback onLongPress,
+  }) => MemoEntryTile(
     entry: entry,
-    selectionMode: _selection.active,
-    selected: _selection.contains(entry.id),
-    onSelectionChanged: () => _selection.toggle(entry.id),
+    selectionMode: selecting,
+    selected: selected,
+    onSelectionChanged: onSelectionChanged,
     onTap: () => openMemoEntry(context, ref, entry),
-    onLongPress: () => _selection.enter(entry.id),
+    onLongPress: onLongPress,
   );
 
   @override
@@ -248,7 +272,8 @@ class _MemosPageState extends ConsumerState<MemosPage> {
             child: AppPullToRefresh(
               key: ValueKey(ref.watch(currentMemoBookIdProvider).value),
               refreshingText: l.memoHomeSyncing,
-              onRefresh: _refresh,
+              // 顺序保存期间忽略下拉刷新，避免列表数据在写回顺序时被替换。
+              onRefresh: _ordering ? _skipRefresh : _refresh,
               child: content,
             ),
           ),
@@ -258,6 +283,10 @@ class _MemosPageState extends ConsumerState<MemosPage> {
           ? AppSelectionActionBar(
               controller: _selection,
               onDelete: _confirmDeleteSelected,
+              busy: _ordering,
+              hint: _selection.availableIds.length > 1
+                  ? l.memoReorderHint
+                  : null,
             )
           : null,
     );
@@ -304,7 +333,7 @@ class _MemosPageState extends ConsumerState<MemosPage> {
     );
   }
 
-  /// 月份与摘要先平铺为行描述，滚动视口只创建当前需要的卡片。
+  /// 备忘条目直接按仓储返回的手动顺序平铺展示，进入选择模式后可拖动排序。
   Widget _entriesList(List<MemoEntry> entries, MemoListQuery query) {
     final l = AppLocalizations.of(context);
     try {
@@ -315,37 +344,48 @@ class _MemosPageState extends ConsumerState<MemosPage> {
           AppEmpty(text: l.memoNoEntries),
         ], bookId: query.bookId);
       }
-      final monthFormat = DateFormat('yyyy-MM');
-      final groups = <String, List<MemoEntry>>{};
-      for (final entry in entries) {
-        final month = monthFormat.format(entry.updatedAt.toLocal());
-        (groups[month] ??= []).add(entry);
-      }
-      final rows = <_MemoListRow>[
-        for (final group in groups.entries) ...[
-          _MemoMonthRow(group.key),
-          for (final entry in group.value) _MemoEntryRow(entry),
-        ],
-      ];
-      final hasMore = entries.length >= query.limit;
-      return _scrollableList(
-        bookId: query.bookId,
-        itemCount: rows.length + (hasMore ? 1 : 0),
-        itemBuilder: (context, index) {
-          if (index == rows.length) {
-            return TextButton(
-              onPressed: () => setState(() => _limit += 100),
-              child: Text(l.memoMore),
-            );
-          }
-          return switch (rows[index]) {
-            _MemoMonthRow(:final month) => ListSectionHeader(
-              title: month,
-              horizontalPadding: 0,
-            ),
-            _MemoEntryRow(:final entry) => _entryTile(entry),
-          };
+      return AppManualOrderList<MemoEntry>(
+        entries: entries,
+        idOf: (entry) => entry.id,
+        selection: _selection,
+        padding: const EdgeInsets.fromLTRB(
+          AppDimens.domainPageInset,
+          AppDimens.p8,
+          AppDimens.domainPageInset,
+          AppDimens.domainBottomClearance,
+        ),
+        captureGuard: () => ref.read(currentMemoBookIdProvider).value,
+        isGuardCurrent: (guard) =>
+            guard == ref.read(currentMemoBookIdProvider).value,
+        onPersistOrder: _persistOrder,
+        onOrderError: _onOrderError,
+        onSavingChanged: (saving) {
+          if (mounted) setState(() => _ordering = saving);
         },
+        rowBuilder:
+            (
+              context,
+              entry, {
+              required selecting,
+              required selected,
+              required onSelectionChanged,
+              required onLongPress,
+            }) => _entryTile(
+              context,
+              entry,
+              selecting: selecting,
+              selected: selected,
+              onSelectionChanged: onSelectionChanged,
+              onLongPress: onLongPress,
+            ),
+        footer: entries.length >= query.limit
+            ? TextButton(
+                onPressed: _ordering
+                    ? null
+                    : () => setState(() => _limit += 100),
+                child: Text(l.memoMore),
+              )
+            : null,
       );
     } catch (error, stackTrace) {
       logger.error('MemosHome', '整理备忘列表失败', error, stackTrace);
