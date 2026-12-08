@@ -9,37 +9,27 @@ import 'package:sesame_notes/theme/app_theme.dart';
 
 /// 代码块紧邻有序列表的正文，复现共享计数导致的编号偏移。
 const _codeThenList = <Map<String, Object>>[
-  {
-    'insert': 'const a = 1;',
-  },
+  {'insert': 'const a = 1;'},
   {
     'insert': '\n',
     'attributes': {'code-block': true},
   },
-  {
-    'insert': 'const b = 2;',
-  },
+  {'insert': 'const b = 2;'},
   {
     'insert': '\n',
     'attributes': {'code-block': true},
   },
-  {
-    'insert': '第一项',
-  },
+  {'insert': '第一项'},
   {
     'insert': '\n',
     'attributes': {'list': 'ordered'},
   },
-  {
-    'insert': '第二项',
-  },
+  {'insert': '第二项'},
   {
     'insert': '\n',
     'attributes': {'list': 'ordered'},
   },
-  {
-    'insert': '第三项',
-  },
+  {'insert': '第三项'},
   {
     'insert': '\n',
     'attributes': {'list': 'ordered'},
@@ -58,10 +48,7 @@ List<String> _markers(WidgetTester tester) {
   for (final element in finder.evaluate()) {
     final text = (element.widget as Text).data!;
     final box = element.renderObject! as RenderBox;
-    markers.add((
-      top: box.localToGlobal(Offset.zero).dy,
-      text: text,
-    ));
+    markers.add((top: box.localToGlobal(Offset.zero).dy, text: text));
   }
   markers.sort((a, b) => a.top.compareTo(b.top));
   return markers.map((marker) => marker.text).toList();
