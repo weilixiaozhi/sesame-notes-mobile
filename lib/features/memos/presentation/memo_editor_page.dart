@@ -47,6 +47,7 @@ import 'memo_editor_document.dart';
 import 'memo_editor_format.dart';
 import 'memo_editor_styles.dart';
 import 'memo_editor_surface.dart';
+import 'memo_export_sheet.dart';
 import 'memo_image_embed.dart';
 import 'widgets/memo_history_buttons.dart';
 
@@ -958,6 +959,16 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
               showBack: true,
               actions: valid
                   ? [
+                      // 只读态提供当前这篇的导出入口，导出再进入格式选择。
+                      if (_readOnly && widget.entry != null)
+                        HeaderIconAction(
+                          icon: AppIcons.share,
+                          tooltip: l.memoExport,
+                          onPressed: () => showMemoExportSheet(
+                            context,
+                            entry: widget.entry!,
+                          ),
+                        ),
                       QuillToolbarSearchButton(
                         controller: _quill,
                         options: QuillToolbarSearchButtonOptions(

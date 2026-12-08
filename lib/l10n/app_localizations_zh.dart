@@ -3237,9 +3237,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get memoExport => '导出';
 
   @override
-  String get memoSelectEntry => '选择笔记';
-
-  @override
   String get memoSelectFormat => '选择导出格式';
 
   @override
@@ -8902,9 +8899,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get memoExport => '匯出';
-
-  @override
-  String get memoSelectEntry => '選擇筆記';
 
   @override
   String get memoSelectFormat => '選擇匯出格式';

@@ -6134,12 +6134,6 @@ abstract class AppLocalizations {
   /// **'Export'**
   String get memoExport;
 
-  /// No description provided for @memoSelectEntry.
-  ///
-  /// In en, this message translates to:
-  /// **'Select note'**
-  String get memoSelectEntry;
-
   /// No description provided for @memoSelectFormat.
   ///
   /// In en, this message translates to:

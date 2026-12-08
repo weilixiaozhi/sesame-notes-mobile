@@ -97,7 +97,7 @@ abstract class CurrentMemoBookNotifierBase extends CurrentPrivateBookNotifier {
       });
 }
 
-/// 备忘录本当前选择：只服务普通笔记列表、日历与工具页。
+/// 备忘录本当前选择：只服务普通笔记列表与日历。
 class CurrentMemoBookNotifier extends CurrentMemoBookNotifierBase {
   @override
   String get bookType => memoBookTypeNormal;

@@ -77,7 +77,7 @@ class DomainHeader extends ConsumerWidget {
   final VoidCallback onCalendar;
   final VoidCallback onProfile;
 
-  /// 账号密码页签使用独立当前本，普通备忘与工具保留普通备忘本上下文。
+  /// 账号密码页签使用独立当前本，普通备忘保留普通备忘本上下文。
   bool get _credentialTab => mode == AppMode.memos && tabIndex == 4;
 
   /// 只订阅当前业务的本子，避免切换无关业务时触发额外加载。
@@ -116,9 +116,10 @@ class DomainHeader extends ConsumerWidget {
     AppMode.fitness => l.shellFitness,
   };
 
-  /// 域内第三页签使用独立索引，日历与我的继续使用原共享索引。
+  /// 域内页签使用各自索引，日历与我的继续使用原共享索引。
   static List<int> tabs(AppMode mode) => switch (mode) {
-    AppMode.fitness || AppMode.memos => const [0, 4, 1],
+    AppMode.fitness => const [0, 4, 1],
+    AppMode.memos => const [0, 4],
     _ => const [0, 1],
   };
 
@@ -333,7 +334,7 @@ class DomainHeader extends ConsumerWidget {
     final titles = switch (mode) {
       AppMode.bookkeeping => [l.shellMoneyDetails, l.tabAnalytics],
       AppMode.days => [l.shellDays, l.daysTools],
-      AppMode.memos => [l.shellMemoNotes, l.memoCredentialsTitle, l.daysTools],
+      AppMode.memos => [l.shellMemoNotes, l.memoCredentialsTitle],
       AppMode.fitness => [
         l.shellFitnessTraining,
         l.shellFitnessPlans,

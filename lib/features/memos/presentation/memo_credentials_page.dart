@@ -22,6 +22,7 @@ import '../application/memo_providers.dart';
 import '../application/memo_actions.dart';
 import 'memo_detail_sheet.dart';
 import 'memo_entry_actions.dart';
+import 'memo_export_sheet.dart';
 import 'memo_navigation.dart';
 import 'widgets/memo_entry_tile.dart';
 
@@ -169,11 +170,36 @@ class _MemoCredentialsPageState extends ConsumerState<MemoCredentialsPage> {
               showBack: true,
               actions: [
                 HeaderIconAction(
+                  icon: AppIcons.share,
+                  tooltip: l.memoExport,
+                  onPressed: () => showCredentialExportSheet(context),
+                ),
+                HeaderIconAction(
                   icon: AppIcons.add,
                   tooltip: l.memoNewCard,
                   onPressed: () => openMemoCredentialEditor(context, ref),
                 ),
               ],
+            )
+          // 嵌入业务壳时没有页内标题栏，导出入口固定在列表上方并右对齐。
+          else
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppDimens.domainPageInset,
+                0,
+                AppDimens.p8,
+                0,
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  TextButton.icon(
+                    onPressed: () => showCredentialExportSheet(context),
+                    icon: const Icon(AppIcons.share, size: AppDimens.icon16),
+                    label: Text(l.memoExport),
+                  ),
+                ],
+              ),
             ),
           Expanded(
             child: bookId == null

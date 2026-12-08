@@ -52,7 +52,6 @@ const productAnalyticsPageIds = <String>{
   'memos.books.edit',
   'memos.detail',
   'memos.editor',
-  'memos.tools',
   'settings',
   'settings.app_lock',
   'settings.cloud',

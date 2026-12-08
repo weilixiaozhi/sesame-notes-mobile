@@ -1,12 +1,9 @@
-import 'memo_export_tools.dart';
 import 'package:sesame_notes/core/logging/logger_service.dart';
 
 import 'package:sesame_notes/features/memos/application/memo_actions.dart';
 import 'package:sesame_notes/features/memos/presentation/memo_entry_actions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-
-import '../../../shared/presentation/minimum_refresh_duration.dart';
 
 import '../../../shared/widgets/app_pull_to_refresh.dart';
 
@@ -34,12 +31,9 @@ import '../application/memo_providers.dart';
 import 'memo_detail_sheet.dart';
 import 'widgets/memo_entry_tile.dart';
 
-enum MemoPageKind { home, tools }
-
-/// 首页和工具页共用当前本入口与摘要查询。
+/// 当前普通本的单页：列表展示、手动排序、刷新与批量删除。
 class MemosPage extends ConsumerStatefulWidget {
-  final MemoPageKind kind;
-  const MemosPage({super.key, required this.kind});
+  const MemosPage({super.key});
   @override
   ConsumerState<MemosPage> createState() => _MemosPageState();
 }
@@ -47,7 +41,6 @@ class MemosPage extends ConsumerStatefulWidget {
 class _MemosPageState extends ConsumerState<MemosPage> {
   int _limit = 100;
   bool _retrying = false;
-  bool get _tools => widget.kind == MemoPageKind.tools;
 
   /// 手动顺序保存中：底部操作栏与分页入口暂时禁用。
   bool _ordering = false;
@@ -240,11 +233,6 @@ class _MemosPageState extends ConsumerState<MemosPage> {
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    if (_tools) {
-      return MemoExportTools(
-        onRefresh: () => ensureMinimumRefreshDuration(_refresh),
-      );
-    }
     // 切换本子后旧选中项不属于新列表，直接退出选择模式。
     ref.listen(currentMemoBookIdProvider, (previous, next) {
       if (previous == next) return;
@@ -412,7 +400,7 @@ class _MemosPageState extends ConsumerState<MemosPage> {
     required int itemCount,
     required IndexedWidgetBuilder itemBuilder,
   }) => ListView.builder(
-    key: PageStorageKey('memo-${widget.kind}-$bookId'),
+    key: PageStorageKey('memo-$bookId'),
     physics: AppPullToRefresh.physics,
     padding: const EdgeInsets.fromLTRB(
       AppDimens.domainPageInset,

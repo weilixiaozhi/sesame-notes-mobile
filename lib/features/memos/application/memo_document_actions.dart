@@ -32,6 +32,9 @@ class MemoDocumentJob {
   final int selectionGeneration;
   final List<MemoEntry> entries;
   final bool credentials;
+
+  /// 从当前本入口捕获的任务跟随当前选择；按固定本导出只以本子与正文版本为准。
+  final bool followsCurrentBook;
   final String countLabel;
   bool cancelled = false;
   Directory? directory;
@@ -44,6 +47,7 @@ class MemoDocumentJob {
     List<MemoEntry>? entries,
     this.credentials = false,
     this.countLabel = '',
+    this.followsCurrentBook = true,
   }) : entries = List.unmodifiable(entries ?? [entry]);
 
   /// 清理失败只记录错误类型，不泄漏文件名或账号字段。
@@ -82,23 +86,32 @@ class MemoDocumentActions {
   int credentialGeneration = 0;
   MemoDocumentActions(this.ref);
 
-  /// 按当前普通本捕获单篇已保存笔记。
+  /// 捕获单篇已保存笔记；未指定本子时按当前普通本，详情页可固定条目所属本子。
   Future<MemoDocumentJob> capture(
     String entryId,
-    MemoDocumentFormat format,
-  ) async {
+    MemoDocumentFormat format, {
+    String? bookId,
+  }) async {
     final repository = ref.read(memoEntryRepositoryProvider);
-    final selected = ref.read(currentMemoBookIdProvider).value;
-    if (selected == null) throw StateError('MEMO_TARGET_CHANGED');
+    final current = ref.read(currentMemoBookIdProvider).value;
+    final targetBookId = bookId ?? current;
+    if (targetBookId == null) throw StateError('MEMO_TARGET_CHANGED');
     final generation = selectionGeneration;
     return repository.runInTransaction(() async {
-      final target = await repository.target(selected);
+      final target = await repository.target(targetBookId);
       final book = await repository.requireTarget(target);
       final entry = await repository.getEntry(entryId, target);
       if (entry == null) {
         throw StateError('MEMO_DOCUMENT_UNAVAILABLE');
       }
-      final job = MemoDocumentJob(target, book, entry, format, generation);
+      final job = MemoDocumentJob(
+        target,
+        book,
+        entry,
+        format,
+        generation,
+        followsCurrentBook: targetBookId == current,
+      );
       _checkSelection(job);
       return job;
     });
@@ -145,15 +158,18 @@ class MemoDocumentActions {
     });
   }
 
-  /// 选择和取消状态在读取前后核对，跨越异步边界时不能交付旧任务。
+  /// 选择和取消状态在读取前后核对；固定本导出只在本子或正文版本变化时作废。
   void _checkSelection(MemoDocumentJob job) {
+    final generation = job.credentials
+        ? credentialGeneration
+        : selectionGeneration;
+    final currentBookId = job.credentials
+        ? ref.read(currentCredentialBookIdProvider).value
+        : ref.read(currentMemoBookIdProvider).value;
     if (job.cancelled ||
-        job.selectionGeneration !=
-            (job.credentials ? credentialGeneration : selectionGeneration) ||
-        (job.credentials
-                ? ref.read(currentCredentialBookIdProvider).value
-                : ref.read(currentMemoBookIdProvider).value) !=
-            job.book.id) {
+        (job.followsCurrentBook &&
+            (job.selectionGeneration != generation ||
+                currentBookId != job.book.id))) {
       throw StateError('MEMO_EXPORT_CANCELLED');
     }
   }

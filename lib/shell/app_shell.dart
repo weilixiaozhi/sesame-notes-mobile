@@ -89,16 +89,25 @@ class _SesameNotesAppState extends ConsumerState<SesameNotesApp>
     ),
     const DaysHomePage(),
     const DaysToolsPage(),
-    const SizedBox.shrink(),
-    const MemosPage(kind: MemoPageKind.home),
-    const MemosPage(kind: MemoPageKind.tools),
+    const MemosPage(),
     const MemoCredentialsPage(embedded: true),
     const FitnessHomePage(),
     const FitnessAnalyticsPage(embedded: true),
-    const SizedBox.shrink(),
-    const MinePage(),
     const FitnessPlansPage(embedded: true),
+    const MinePage(),
   ];
+
+  /// 业务域页签与缓存页面索引一一对应，共享日历与我的页面使用固定位置。
+  int _pageIndexOf(AppMode mode, int idx) {
+    if (idx == 2) return 2;
+    if (idx == 3) return 10;
+    return switch (mode) {
+      AppMode.bookkeeping => idx,
+      AppMode.days => 3 + idx,
+      AppMode.memos => idx == 4 ? 6 : 5,
+      AppMode.fitness => idx == 4 ? 9 : 7 + idx,
+    };
+  }
 
   /// 构建业务新增操作，所有页签共用外壳中的同一按钮。
   Widget _buildCreateButton({required AppMode mode, required int idx}) {
@@ -129,12 +138,7 @@ class _SesameNotesAppState extends ConsumerState<SesameNotesApp>
                 : switch (mode) {
                     AppMode.bookkeeping => l.shellAddMoney,
                     AppMode.days => l.shellAddDay,
-                    AppMode.memos =>
-                      idx == 4
-                          ? l.memoNewCard
-                          : idx == 1
-                          ? l.commonAdd
-                          : l.shellAddMemo,
+                    AppMode.memos => idx == 4 ? l.memoNewCard : l.shellAddMemo,
                     AppMode.fitness => l.shellAddFitness,
                   },
             maxLines: 1,
@@ -299,10 +303,8 @@ class _SesameNotesAppState extends ConsumerState<SesameNotesApp>
           case AppMode.memos:
             if (index == 4) {
               await openMemoCredentialEditor(context, ref);
-            } else if (index == 0) {
-              await openMemoEditor(context, ref);
             } else {
-              await openMemoCreateSheet(context, ref);
+              await openMemoEditor(context, ref);
             }
           case AppMode.fitness:
             await openFitnessActions(context, ref);
@@ -437,15 +439,7 @@ class _SesameNotesAppState extends ConsumerState<SesameNotesApp>
     final mode = ref.watch(currentModeProvider);
     final shared = idx == 2 || idx == 3;
     if (!shared) _domainTabs[mode] = idx;
-    final pageIndex = idx == 3
-        ? 12
-        : idx == 2
-        ? 2
-        : idx == 4 && mode == AppMode.fitness
-        ? 13
-        : idx == 4 && mode == AppMode.memos
-        ? 8
-        : idx + mode.index * 3;
+    final pageIndex = _pageIndexOf(mode, idx);
     // 页面首次进入才挂载；已访问页面保留编辑和滚动状态。
     _visitedPages.add(pageIndex);
     final pages = _pages;

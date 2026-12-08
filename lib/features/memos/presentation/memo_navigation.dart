@@ -2,7 +2,6 @@ import 'package:sesame_notes/providers/product_analytics_providers.dart';
 import 'package:sesame_notes/domain/analytics/product_analytics_actions.dart';
 import 'package:sesame_notes/domain/analytics/product_analytics_context.dart';
 import 'package:sesame_notes/router/product_analytics_routes.dart';
-import 'package:sesame_notes/shared/widgets/app_action_grid.dart';
 import 'package:sesame_notes/features/memos/application/memo_actions.dart';
 import 'package:sesame_notes/core/logging/logger_service.dart';
 import 'package:flutter/material.dart';
@@ -14,31 +13,11 @@ import '../../../l10n/app_localizations.dart';
 import 'package:sesame_notes/navigation/route_consts.dart';
 import 'package:sesame_notes/shared/providers/default_book_actions_provider.dart';
 import '../../../shared/widgets/widgets.dart';
-import '../../../theme/icons/app_icons.dart';
 import '../application/memo_providers.dart';
 
 /// 新建与编辑统一通过全局命名路由进入。
 Future<String?> createMemoBook(BuildContext context) =>
     context.pushNamed<String>(Routes.memoBookEdit);
-
-/// 底部 + 号：账号密码与空白笔记共用一个入口，弹窗规格与健身业务域一致。
-Future<void> openMemoCreateSheet(BuildContext context, WidgetRef ref) async {
-  final l = AppLocalizations.of(context);
-  final action = await showCreateActionSheet<String>(
-    context,
-    actions: [
-      (value: 'note', icon: AppIcons.edit, label: l.calendarNote),
-      (value: 'card', icon: AppIcons.lock, label: l.calendarCredential),
-    ],
-  );
-  if (!context.mounted) return;
-  switch (action) {
-    case 'note':
-      await openMemoEditor(context, ref);
-    case 'card':
-      await openMemoCredentialEditor(context, ref);
-  }
-}
 
 /// 打开普通笔记编辑器；没有任何本子时由首条记录顺带创建默认本子。
 Future<void> openMemoEditor(

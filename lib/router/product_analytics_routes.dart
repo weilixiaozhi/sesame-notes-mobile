@@ -136,12 +136,7 @@ String productAnalyticsRootPage(AppMode mode, int tab) {
           ? 'fitness.plans'
           : 'fitness',
     AppMode.days => tab == 1 ? 'days.tools' : 'days',
-    AppMode.memos =>
-      tab == 4
-          ? 'credentials'
-          : tab == 1
-          ? 'memos.tools'
-          : 'memos',
+    AppMode.memos => tab == 4 ? 'credentials' : 'memos',
   };
 }
 

@@ -3320,9 +3320,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get memoExport => 'Export';
 
   @override
-  String get memoSelectEntry => 'Select note';
-
-  @override
   String get memoSelectFormat => 'Choose an export format';
 
   @override
