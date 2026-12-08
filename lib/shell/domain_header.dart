@@ -18,6 +18,7 @@ import 'package:sesame_notes/shared/providers/account_state_provider.dart';
 import 'package:sesame_notes/shared/providers/cloud_ledger_download_providers.dart';
 import 'package:sesame_notes/shared/providers/current_private_book_provider.dart';
 import 'package:sesame_notes/shared/providers/database_signals.dart';
+import 'package:sesame_notes/shared/providers/default_book_actions_provider.dart';
 import 'package:sesame_notes/shared/providers/refresh_ticks.dart';
 import 'package:sesame_notes/shared/providers/sync_providers.dart';
 import 'package:sesame_notes/shared/providers/fitness_space_provider.dart';
@@ -147,6 +148,13 @@ class DomainHeader extends ConsumerWidget {
     final account = ref.read(currentAccountIdProvider);
     final generation = ref.read(authIdentityGenerationProvider);
     try {
+      // 账号密码本切换前补正旧版默认名称，弹层目录直接展示带「默认」前缀的本子。
+      if (mode == AppMode.memos && _credentialTab) {
+        await ref
+            .read(defaultBookProvisionerProvider)
+            .normalizeLegacyCredentialDefaultNames(l);
+        if (!context.mounted) return;
+      }
       final picked = await showAppSheet<String>(
         context: context,
         child: _DomainBookSheet(

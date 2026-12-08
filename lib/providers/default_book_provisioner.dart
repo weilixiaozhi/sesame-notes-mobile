@@ -8,6 +8,7 @@ import 'package:sesame_notes/data/models/app_mode.dart';
 import 'package:sesame_notes/data/models/memo.dart';
 import 'package:sesame_notes/features/days/application/day_providers.dart';
 import 'package:sesame_notes/features/ledgers/application/ledger_actions.dart';
+import 'package:sesame_notes/features/memos/application/memo_book_actions.dart';
 import 'package:sesame_notes/features/memos/application/memo_providers.dart';
 import 'package:sesame_notes/l10n/app_localizations.dart';
 import 'package:sesame_notes/shared/providers/account_state_provider.dart';
@@ -257,7 +258,7 @@ class DefaultBookProvisioner implements DefaultBookActions {
         if (!_directoryAllowsDefault(account, AppMode.memos)) return null;
         return repo.createBook(
           id: _uuid.v4(),
-          name: l10n.memoCredentials,
+          name: l10n.memoCredentialDefaultBookName,
           type: memoBookTypeCredentials,
           storageMode: storageMode,
           accountId: account,
@@ -265,12 +266,64 @@ class DefaultBookProvisioner implements DefaultBookActions {
         );
       });
       if (book == null) return null;
+      await normalizeLegacyCredentialDefaultNames(l10n);
       await selection.select(book.id);
       logger.info('DefaultBook', '懒创建账号密码本 id=${book.id}');
       return book.id;
     } catch (error, stackTrace) {
       logger.error('DefaultBook', '账号密码本创建失败', error, stackTrace);
       return null;
+    }
+  }
+
+  /// 旧版本自动创建的账号密码本名称缺少「默认」前缀。
+  static const _legacyCredentialDefaultNames = {
+    '账号密码本',
+    '帳號密碼本',
+    'Accounts and passwords',
+  };
+
+  /// 只把历史默认名称改为当前语言的默认名称，用户自定义名称保持原值。
+  ///
+  /// 改名走统一本子用例（账号、绑定与云端同步一起复核），失败只记日志，
+  /// 不影响账号密码列表的正常使用。
+  @override
+  Future<void> normalizeLegacyCredentialDefaultNames(
+    AppLocalizations l10n,
+  ) async {
+    try {
+      final repo = ref.read(memoRepositoryProvider);
+      final account = ref.read(currentAccountIdProvider);
+      final generation = ref.read(authIdentityGenerationProvider);
+      final books = (await repo.getBooks(
+        accountId: account,
+      )).where((book) => book.type == memoBookTypeCredentials).toList();
+      final targetName = l10n.memoCredentialDefaultBookName;
+      final actions = ref.read(
+        memoBookActionsProvider(memoBookTypeCredentials),
+      );
+      for (final book in books) {
+        if (book.name.trim() == targetName ||
+            !_legacyCredentialDefaultNames.contains(book.name.trim())) {
+          continue;
+        }
+        await actions.save(
+          id: book.id,
+          name: targetName,
+          accountId: account,
+          generation: generation,
+          expected: book,
+        );
+        logger.info('DefaultBook', '账号密码默认本名称已更新 id=${book.id}');
+        break;
+      }
+    } catch (error, stackTrace) {
+      logger.error(
+        'DefaultBook',
+        '账号密码默认本名称更新失败',
+        safeErrorSummary(error),
+        stackTrace,
+      );
     }
   }
 

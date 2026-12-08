@@ -3127,6 +3127,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get memoDefaultBookName => '默认备忘录';
 
   @override
+  String get memoCredentialDefaultBookName => '默认账号密码本';
+
+  @override
   String get memoBooks => '备忘录本';
 
   @override
@@ -3258,7 +3261,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get memoReorder => '拖动排序';
 
   @override
-  String get memoReorderHint => '长按卡片可拖动排序';
+  String get memoReorderHint => '长按右侧图标可拖动排序';
 
   @override
   String get memoReorderFailed => '顺序保存失败，请重试';
@@ -8791,6 +8794,9 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get memoDefaultBookName => '預設備忘錄';
 
   @override
+  String get memoCredentialDefaultBookName => '預設帳號密碼本';
+
+  @override
   String get memoBooks => '備忘錄本';
 
   @override
@@ -8922,7 +8928,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get memoReorder => '拖動排序';
 
   @override
-  String get memoReorderHint => '長按卡片可拖動排序';
+  String get memoReorderHint => '長按右側圖示可拖動排序';
 
   @override
   String get memoReorderFailed => '順序儲存失敗，請重試';

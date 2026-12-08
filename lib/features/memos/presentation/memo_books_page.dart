@@ -1,6 +1,8 @@
 import 'package:sesame_notes/providers/product_analytics_providers.dart';
 import 'package:sesame_notes/domain/analytics/product_analytics_actions.dart';
 import 'package:sesame_notes/router/product_analytics_routes.dart';
+import 'dart:async';
+
 import 'package:sesame_notes/features/memos/application/memo_book_actions.dart';
 import 'package:sesame_notes/core/logging/logger_service.dart';
 import 'package:sesame_notes/shared/presentation/private_book_editor.dart';
@@ -13,6 +15,7 @@ import '../../../shared/presentation/minimum_refresh_duration.dart';
 import '../../../data/models/memo.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/providers/account_state_provider.dart';
+import '../../../shared/providers/default_book_actions_provider.dart';
 import '../../../providers/book_selection_actions.dart';
 import '../../../shared/providers/sync_providers.dart';
 import '../../../shared/widgets/app_empty.dart';
@@ -30,11 +33,32 @@ import '../application/memo_providers.dart';
 import 'memo_navigation.dart';
 
 /// 备忘录本子管理：备忘录本与账号密码本各自成组，两组各有一个当前本。
-class MemoBooksPage extends ConsumerWidget {
+class MemoBooksPage extends ConsumerStatefulWidget {
   const MemoBooksPage({super.key});
 
+  @override
+  ConsumerState<MemoBooksPage> createState() => _MemoBooksPageState();
+}
+
+class _MemoBooksPageState extends ConsumerState<MemoBooksPage> {
+  @override
+  void initState() {
+    super.initState();
+    // 打开管理页时顺带把旧版默认账号密码本名称补上「默认」前缀。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(
+        ref
+            .read(defaultBookProvisionerProvider)
+            .normalizeLegacyCredentialDefaultNames(
+              AppLocalizations.of(context),
+            ),
+      );
+    });
+  }
+
   /// 通过统一同步入口重试云端目录，失败时保留本地本子并提示可重试原因。
-  Future<void> _refreshBooks(BuildContext context, WidgetRef ref) async {
+  Future<void> _refreshBooks(BuildContext context) async {
     try {
       final result = await ref.read(syncCoordinatorProvider).refreshData();
       if (context.mounted && result.error != null) {
@@ -49,7 +73,7 @@ class MemoBooksPage extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final account = ref.watch(currentAccountIdProvider);
     final directory = ref.watch(memoDirectoryStatusProvider);
@@ -80,7 +104,7 @@ class MemoBooksPage extends ConsumerWidget {
                   ),
                   data: (books) => RefreshIndicator(
                     onRefresh: () => ensureMinimumRefreshDuration(
-                      () => _refreshBooks(context, ref),
+                      () => _refreshBooks(context),
                     ),
                     child: ListView(
                       physics: const AlwaysScrollableScrollPhysics(),
@@ -106,7 +130,6 @@ class MemoBooksPage extends ConsumerWidget {
                           BookSectionTitle(title: group.title),
                           ..._storageSections(
                             context,
-                            ref,
                             l,
                             books: books
                                 .where((book) => book.type == group.type)
@@ -130,7 +153,6 @@ class MemoBooksPage extends ConsumerWidget {
   /// 让加载中与加载失败的提示仍有落点。
   List<Widget> _storageSections(
     BuildContext context,
-    WidgetRef ref,
     AppLocalizations l, {
     required List<MemoBook> books,
     required String? current,
@@ -160,7 +182,7 @@ class MemoBooksPage extends ConsumerWidget {
                 ? BookSectionEmpty(
                     text: l.memoLoadFailed,
                     action: TextButton(
-                      onPressed: () => _refreshBooks(context, ref),
+                      onPressed: () => _refreshBooks(context),
                       child: Text(l.commonRetry),
                     ),
                   )

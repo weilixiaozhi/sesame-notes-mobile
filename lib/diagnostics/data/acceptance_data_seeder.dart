@@ -71,7 +71,7 @@ class AcceptanceDataSeeder {
     if (existing != null) return existing;
     return repository.createBook(
       id: const Uuid().v4(),
-      name: '账号密码本',
+      name: '默认账号密码本',
       type: 'credentials',
       storageMode: accountId == null ? 'local' : 'cloud',
       accountId: accountId,

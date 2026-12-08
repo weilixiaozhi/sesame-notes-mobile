@@ -5918,6 +5918,12 @@ abstract class AppLocalizations {
   /// **'Default memos'**
   String get memoDefaultBookName;
 
+  /// No description provided for @memoCredentialDefaultBookName.
+  ///
+  /// In en, this message translates to:
+  /// **'Default accounts and passwords'**
+  String get memoCredentialDefaultBookName;
+
   /// No description provided for @memoBooks.
   ///
   /// In en, this message translates to:
@@ -6179,7 +6185,7 @@ abstract class AppLocalizations {
   /// No description provided for @memoReorderHint.
   ///
   /// In en, this message translates to:
-  /// **'Long-press a card to reorder'**
+  /// **'Long-press the handle on the right to reorder'**
   String get memoReorderHint;
 
   /// No description provided for @memoReorderFailed.

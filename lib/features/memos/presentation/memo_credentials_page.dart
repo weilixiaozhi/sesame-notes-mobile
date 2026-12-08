@@ -7,6 +7,7 @@ import '../../../data/models/private_book.dart';
 import '../../../core/logging/logger_service.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/presentation/minimum_refresh_duration.dart';
+import '../../../shared/providers/default_book_actions_provider.dart';
 import '../../../shared/providers/sync_providers.dart';
 import '../../../shared/widgets/app_delete_confirm.dart';
 import '../../../shared/widgets/app_empty.dart';
@@ -53,6 +54,17 @@ class _MemoCredentialsPageState extends ConsumerState<MemoCredentialsPage> {
   void initState() {
     super.initState();
     _selection.addListener(_onSelectionChanged);
+    // 进入列表时补正旧版默认账号密码本的名称前缀，不阻塞首帧。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(
+        ref
+            .read(defaultBookProvisionerProvider)
+            .normalizeLegacyCredentialDefaultNames(
+              AppLocalizations.of(context),
+            ),
+      );
+    });
   }
 
   @override
@@ -282,15 +294,32 @@ class _MemoCredentialsPageState extends ConsumerState<MemoCredentialsPage> {
                               itemCount: rows.length,
                               itemBuilder: (context, index) {
                                 final entry = rows[index];
-                                // 选择模式内长按卡片拉起该条进入上下拖动排序。
-                                return ReorderableDelayedDragStartListener(
+                                final selecting = _selection.active;
+                                // 选择模式在行尾提供排序把手，长按把手才进入拖动排序。
+                                return Row(
                                   key: ValueKey(entry.id),
-                                  index: index,
-                                  enabled:
-                                      _selection.active &&
-                                      !_savingOrder &&
-                                      rows.length > 1,
-                                  child: _card(context, entry),
+                                  children: [
+                                    Expanded(child: _card(context, entry)),
+                                    if (selecting && rows.length > 1)
+                                      SizedBox(
+                                        width: kMinInteractiveDimension,
+                                        height: kMinInteractiveDimension,
+                                        child:
+                                            ReorderableDelayedDragStartListener(
+                                              index: index,
+                                              enabled: !_savingOrder,
+                                              child: Tooltip(
+                                                message: l.memoReorder,
+                                                child: const Center(
+                                                  child: Icon(
+                                                    AppIcons.dragHandle,
+                                                    size: AppDimens.icon20,
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                      ),
+                                  ],
                                 );
                               },
                               footer: entries.length >= _limit

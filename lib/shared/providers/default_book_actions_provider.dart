@@ -9,6 +9,10 @@ abstract interface class DefaultBookActions {
 
   /// 返回可用的账号密码本，缺失时创建并保存当前选择。
   Future<String?> ensureCredentialBook(AppLocalizations l10n);
+
+  /// 旧版自动创建的账号密码本缺少「默认」前缀，按当前语言一次性改名。
+  /// 只匹配历史默认名称，用户自定义名称保持原值；失败只记录日志。
+  Future<void> normalizeLegacyCredentialDefaultNames(AppLocalizations l10n);
 }
 
 /// 跨业务默认本能力由主入口注入，避免共享层装配业务实现。

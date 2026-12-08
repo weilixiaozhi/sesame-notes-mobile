@@ -22,6 +22,8 @@ abstract final class AppIcons {
   static const arrowDown = LucideIcons.arrowDown;
   static const close = LucideIcons.x;
   static const check = LucideIcons.check;
+  // 列表拖动排序把手：两列圆点图标。
+  static const dragHandle = LucideIcons.gripVertical;
   // 普通新增入口统一使用圆圈加号。
   static const add = LucideIcons.plusCircle;
   // 业务页独立创建按钮使用无外框加号。

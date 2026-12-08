@@ -3208,6 +3208,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get memoDefaultBookName => 'Default memos';
 
   @override
+  String get memoCredentialDefaultBookName => 'Default accounts and passwords';
+
+  @override
   String get memoBooks => 'Memo books';
 
   @override
@@ -3342,7 +3345,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get memoReorder => 'Drag to reorder';
 
   @override
-  String get memoReorderHint => 'Long-press a card to reorder';
+  String get memoReorderHint => 'Long-press the handle on the right to reorder';
 
   @override
   String get memoReorderFailed => 'Could not save the order. Please try again.';
