@@ -8,6 +8,7 @@ import '../../../theme/dimens.dart';
 import '../../../theme/icons/app_icons.dart';
 import '../../../theme/typography.dart';
 import 'memo_editor_format.dart';
+import 'widgets/memo_sheet_header.dart';
 
 /// 「添加」弹层占屏幕高度的比例，与参考截图保持同一高度。
 const double kMemoInsertSheetHeightFactor = 0.42;
@@ -50,31 +51,9 @@ class MemoInsertSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     return AppSheet(
-      header: Padding(
-        padding: const EdgeInsets.fromLTRB(
-          AppDimens.p16,
-          AppDimens.p4,
-          AppDimens.p8,
-          AppDimens.p4,
-        ),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(
-                l.commonAdd,
-                style: AppTextTokens.strongTitle(
-                  context,
-                ).copyWith(color: AppTokens.textPrimary(context)),
-              ),
-            ),
-            IconButton(
-              tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
-              onPressed: () => Navigator.of(context).pop(),
-              icon: const Icon(AppIcons.close, size: AppDimens.icon20),
-              color: AppTokens.iconSecondary(context),
-            ),
-          ],
-        ),
+      header: MemoSheetHeader(
+        title: l.commonAdd,
+        onClose: () => Navigator.of(context).pop(),
       ),
       child: SingleChildScrollView(
         child: Padding(

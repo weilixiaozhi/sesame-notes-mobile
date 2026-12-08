@@ -109,3 +109,15 @@ String memoCurrentAlign(QuillController controller) {
   ).attributes[Attribute.align.key]?.value;
   return value is String ? value : 'left';
 }
+
+/// 调整缩进层级：0 表示无缩进，最大 5 级，越界时停在上限。
+void memoIndent(QuillController controller, int delta) {
+  final level =
+      (memoSelectionStyle(controller).attributes[Attribute.indent.key]?.value
+          as int?) ??
+      0;
+  final next = (level + delta).clamp(0, 5);
+  controller.formatSelection(
+    Attribute.clone(Attribute.indent, next == 0 ? null : next),
+  );
+}

@@ -99,6 +99,8 @@ class AppDimens {
   static const double memoHeaderButtonSize = 40;
   static const double memoBottomCapsuleHeight = 48;
   static const double memoInsertIconSize = 52;
+  // 格式弹层每行的固定高度，同时作为行内图标按钮与文字样式选项的尺寸。
+  static const double memoFormatControlSize = 44;
   static const double calendarEntryIconSize = 44;
   // 动作目录最多三列；名称区域随系统字号缩放，窄屏自动减少列数。
   static const double exerciseCardMinHeight = 88;

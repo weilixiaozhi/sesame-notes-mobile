@@ -10448,17 +10448,29 @@ abstract class AppLocalizations {
   /// **'Format'**
   String get memoFormatPanelTitle;
 
+  /// No description provided for @memoFormatTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Title'**
+  String get memoFormatTitle;
+
+  /// No description provided for @memoFormatSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Subtitle'**
+  String get memoFormatSubtitle;
+
+  /// No description provided for @memoFormatSmallTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Subheading'**
+  String get memoFormatSmallTitle;
+
   /// No description provided for @memoFormatParagraph.
   ///
   /// In en, this message translates to:
   /// **'Body'**
   String get memoFormatParagraph;
-
-  /// No description provided for @memoFormatLists.
-  ///
-  /// In en, this message translates to:
-  /// **'Lists'**
-  String get memoFormatLists;
 
   /// No description provided for @memoOrderedList.
   ///
@@ -10478,11 +10490,11 @@ abstract class AppLocalizations {
   /// **'Checklist'**
   String get memoCheckList;
 
-  /// No description provided for @memoFormatAlign.
+  /// No description provided for @memoFormatColorTitle.
   ///
   /// In en, this message translates to:
-  /// **'Alignment'**
-  String get memoFormatAlign;
+  /// **'Color'**
+  String get memoFormatColorTitle;
 
   /// No description provided for @memoFormatColor.
   ///
@@ -10513,6 +10525,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Clear formatting'**
   String get memoFormatClear;
+
+  /// No description provided for @memoIndentDecrease.
+  ///
+  /// In en, this message translates to:
+  /// **'Decrease indent'**
+  String get memoIndentDecrease;
+
+  /// No description provided for @memoIndentIncrease.
+  ///
+  /// In en, this message translates to:
+  /// **'Increase indent'**
+  String get memoIndentIncrease;
 
   /// No description provided for @memoFormatLink.
   ///

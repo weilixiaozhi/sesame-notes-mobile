@@ -5580,10 +5580,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get memoFormatPanelTitle => '格式';
 
   @override
-  String get memoFormatParagraph => '正文';
+  String get memoFormatTitle => '标题';
 
   @override
-  String get memoFormatLists => '列表';
+  String get memoFormatSubtitle => '副标题';
+
+  @override
+  String get memoFormatSmallTitle => '小标题';
+
+  @override
+  String get memoFormatParagraph => '正文';
 
   @override
   String get memoOrderedList => '有序列表';
@@ -5595,7 +5601,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get memoCheckList => '待办列表';
 
   @override
-  String get memoFormatAlign => '对齐';
+  String get memoFormatColorTitle => '颜色';
 
   @override
   String get memoFormatColor => '文字颜色';
@@ -5611,6 +5617,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get memoFormatClear => '清除格式';
+
+  @override
+  String get memoIndentDecrease => '减少缩进';
+
+  @override
+  String get memoIndentIncrease => '增加缩进';
 
   @override
   String get memoFormatLink => '链接';
@@ -11262,10 +11274,16 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get memoFormatPanelTitle => '格式';
 
   @override
-  String get memoFormatParagraph => '正文';
+  String get memoFormatTitle => '標題';
 
   @override
-  String get memoFormatLists => '清單';
+  String get memoFormatSubtitle => '副標題';
+
+  @override
+  String get memoFormatSmallTitle => '小標題';
+
+  @override
+  String get memoFormatParagraph => '正文';
 
   @override
   String get memoOrderedList => '編號清單';
@@ -11277,7 +11295,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get memoCheckList => '待辦清單';
 
   @override
-  String get memoFormatAlign => '對齊';
+  String get memoFormatColorTitle => '顏色';
 
   @override
   String get memoFormatColor => '文字顏色';
@@ -11293,6 +11311,12 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get memoFormatClear => '清除格式';
+
+  @override
+  String get memoIndentDecrease => '減少縮排';
+
+  @override
+  String get memoIndentIncrease => '增加縮排';
 
   @override
   String get memoFormatLink => '連結';

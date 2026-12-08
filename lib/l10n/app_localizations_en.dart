@@ -5749,10 +5749,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get memoFormatPanelTitle => 'Format';
 
   @override
-  String get memoFormatParagraph => 'Body';
+  String get memoFormatTitle => 'Title';
 
   @override
-  String get memoFormatLists => 'Lists';
+  String get memoFormatSubtitle => 'Subtitle';
+
+  @override
+  String get memoFormatSmallTitle => 'Subheading';
+
+  @override
+  String get memoFormatParagraph => 'Body';
 
   @override
   String get memoOrderedList => 'Numbered list';
@@ -5764,7 +5770,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get memoCheckList => 'Checklist';
 
   @override
-  String get memoFormatAlign => 'Alignment';
+  String get memoFormatColorTitle => 'Color';
 
   @override
   String get memoFormatColor => 'Text color';
@@ -5780,6 +5786,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get memoFormatClear => 'Clear formatting';
+
+  @override
+  String get memoIndentDecrease => 'Decrease indent';
+
+  @override
+  String get memoIndentIncrease => 'Increase indent';
 
   @override
   String get memoFormatLink => 'Link';
