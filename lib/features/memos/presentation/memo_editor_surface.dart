@@ -3,6 +3,7 @@ import 'package:flutter_quill/flutter_quill.dart';
 import 'package:sesame_notes/core/logging/logger_service.dart';
 import 'package:sesame_notes/theme/dimens.dart';
 
+import 'memo_editor_leading.dart';
 import 'memo_editor_styles.dart';
 
 /// 编辑会话只保留正文偏移，不持有任何已卸载编辑器的监听。
@@ -160,6 +161,10 @@ class _MemoEditorSurfaceState extends State<MemoEditorSurface> {
       editorKey: _editorKey,
       padding: const EdgeInsets.all(AppDimens.p16),
       customStyles: memoEditorStyles(context),
+      // Quill 默认让代码块行号推进有序列表共用的缩进计数，
+      // 代码块之后的列表会从 2 开始编号；这里改用独立的行号实现。
+      // ignore: experimental_member_use
+      customLeadingBlockBuilder: memoLeadingBlockBuilder,
       contextMenuBuilder: widget.contextMenuBuilder,
       onTapUp: widget.onTapUp,
       embedBuilders: widget.embedBuilders,
