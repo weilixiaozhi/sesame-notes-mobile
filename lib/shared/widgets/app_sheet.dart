@@ -97,6 +97,11 @@ class AppSheet extends StatelessWidget {
   /// 是否显示顶部拖拽条。默认 true。
   final bool showGrabHandle;
 
+  /// 是否撑满弹层可用高度。默认按内容自适应。
+  /// 为 true 时内容区占满标题与底部操作之间的剩余空间，底部操作固定贴底，
+  /// 弹层高度由路由提供的最大高度决定，不随内容多少变化。
+  final bool fillHeight;
+
   /// 标题和底部操作固定在弹层内，业务内容负责自身滚动方式。
   const AppSheet({
     super.key,
@@ -121,6 +126,7 @@ class AppSheet extends StatelessWidget {
       AppDimens.p16,
     ),
     this.showGrabHandle = true,
+    this.fillHeight = false,
   });
 
   /// 使用统一标题、内容留白和底部安全布局组装弹层。
@@ -194,15 +200,22 @@ class AppSheet extends StatelessWidget {
         ? const SheetGrabHandle()
         : const SizedBox.shrink();
 
-    // 标题和底部操作保持可见，内容区只占用两者之间的剩余空间。
+    // 标题和底部操作保持可见，内容区占用两者之间的剩余空间。
+    // 定高弹层让内容区吃满剩余高度，底部操作固定在弹层底部；
+    // 自适应弹层只按内容取高，弹层高度随内容变化。
     return Column(
-      mainAxisSize: MainAxisSize.min,
+      mainAxisSize: fillHeight ? MainAxisSize.max : MainAxisSize.min,
       children: [
         grab,
         header,
-        Flexible(
-          child: Padding(padding: contentPadding, child: child),
-        ),
+        if (fillHeight)
+          Expanded(
+            child: Padding(padding: contentPadding, child: child),
+          )
+        else
+          Flexible(
+            child: Padding(padding: contentPadding, child: child),
+          ),
         if (footer != null) Padding(padding: footerPadding, child: footer),
       ],
     );

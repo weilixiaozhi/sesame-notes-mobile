@@ -86,8 +86,6 @@ abstract final class AppIcons {
   // 昵称/名片编辑入口
   static const nickname = LucideIcons.badge;
   static const book = LucideIcons.bookOpen;
-  // 各业务首页统一使用本子管理入口图标。
-  static const bookManagement = LucideIcons.notebookText;
   static const category = LucideIcons.shapes;
   static const receipt = LucideIcons.receipt;
   static const money = LucideIcons.banknote;

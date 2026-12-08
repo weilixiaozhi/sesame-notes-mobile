@@ -585,18 +585,21 @@ class _DomainBookSheetState extends ConsumerState<_DomainBookSheet> {
     };
     final selected = widget.current(ref);
     return AppSheet(
+      // 弹层高度固定为最大屏占比，目录有无或数量变化都不改变弹层高度。
+      fillHeight: true,
       title: widget.mode == AppMode.fitness
           ? l.shellChooseSpace
           : l.shellChooseBook,
-      footer: TextButton.icon(
+      footer: AppSecondaryButton(
+        // 管理入口固定在弹层底部，用按钮描边和齿轮图标明确可点击。
+        icon: AppIcons.settings,
         onPressed: _retrying ? null : () => _choose('__manage__'),
-        icon: const Icon(AppIcons.bookManagement),
-        label: Text(switch (widget.mode) {
+        label: switch (widget.mode) {
           AppMode.bookkeeping => l.ledgersTitle,
           AppMode.days => l.dayBooksTitle,
           AppMode.memos => l.memoBooksManagement,
           AppMode.fitness => l.fitnessSpacesManagement,
-        }),
+        },
       ),
       child: _retrying
           ? const Center(child: CircularProgressIndicator())
@@ -625,8 +628,10 @@ class _DomainBookSheetState extends ConsumerState<_DomainBookSheet> {
                         AppMode.fitness => l.fitnessNoSpaces,
                       },
                     )
-                  : Column(
-                      mainAxisSize: MainAxisSize.min,
+                  // 弹层高度固定后目录超出可视区时在内容区内滚动。
+                  : ListView(
+                      shrinkWrap: true,
+                      padding: EdgeInsets.zero,
                       children: [
                         for (final book in books)
                           AppRadioTile(
