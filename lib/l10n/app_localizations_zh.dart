@@ -5664,6 +5664,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String get memoSearch => '查找';
 
   @override
+  String get memoEdit => '编辑';
+
+  @override
+  String get memoDeleteNote => '删除备忘录';
+
+  @override
+  String get memoInsertChecklist => '待办事项';
+
+  @override
   String get memoDefaultColor => '默认颜色';
 
   @override
@@ -11326,6 +11335,15 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get memoSearch => '尋找';
+
+  @override
+  String get memoEdit => '編輯';
+
+  @override
+  String get memoDeleteNote => '刪除備忘錄';
+
+  @override
+  String get memoInsertChecklist => '待辦事項';
 
   @override
   String get memoDefaultColor => '預設顏色';

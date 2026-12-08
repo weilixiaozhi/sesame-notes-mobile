@@ -35,7 +35,6 @@ import '../../../shared/widgets/app_sheet.dart';
 import '../../../shared/widgets/app_primary_button.dart';
 import '../../../shared/widgets/app_form_section.dart';
 import '../../../shared/widgets/app_empty.dart';
-import '../../../shared/widgets/primary_header.dart';
 import '../../../shared/widgets/toast.dart';
 import '../../../theme/dimens.dart';
 import '../../../theme/colors.dart';
@@ -45,11 +44,15 @@ import '../application/memo_draft.dart';
 import '../application/memo_providers.dart';
 import 'memo_editor_document.dart';
 import 'memo_editor_format.dart';
+import 'memo_editor_input_mode.dart';
 import 'memo_editor_styles.dart';
 import 'memo_editor_surface.dart';
+import 'memo_entry_actions.dart';
 import 'memo_export_sheet.dart';
 import 'memo_image_embed.dart';
-import 'widgets/memo_history_buttons.dart';
+import 'memo_insert_sheet.dart';
+import 'widgets/memo_detail_header.dart';
+import 'widgets/memo_editor_bottom_bar.dart';
 
 /// 页面固定一个本子与 UUID；路由返回与后台保存共用同一个 flush。
 class MemoEditorPage extends ConsumerStatefulWidget {
@@ -109,8 +112,22 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
   bool _newCard = false;
   bool _creationRecorded = false;
   bool _explicitSaving = false;
-  String _displayedNoteTitle = '';
   bool _saveFailed = false;
+
+  /// 编辑态键盘与弹层状态；决定用户收起键盘时是否退出编辑。
+  final _inputMode = MemoEditorInputMode();
+
+  /// 弹层关闭后请求正文重新聚焦的通道。
+  final _focusRequest = MemoEditorFocusRequest();
+
+  /// 最近一次保存成功的条目快照；新建笔记退出编辑后仍可导出与删除。
+  MemoEntry? _savedEntry;
+
+  /// 条目已删除后不再写回草稿，避免自动保存把已删内容重新建出来。
+  bool _deleted = false;
+
+  /// 退出编辑与保存可能被返回手势和键盘隐藏同时触发，同一时刻只执行一次。
+  bool _exiting = false;
   late final ProductAnalyticsContext _analyticsContext;
   late final ProductAnalyticsPageState _analyticsPages;
   String? _analyticsRouteKey;
@@ -145,6 +162,7 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
     final protected = ref.read(memoProtectedDraftsProvider)[_draftKey];
     final entry = protected ?? widget.entry;
     _readOnly = !_card && entry != null && protected == null;
+    _inputMode.setEditing(!_readOnly);
     _createdAt = entry?.createdAt ?? DateTime.now().toUtc();
     _newCard = entry == null;
     _title.text = entry?.title ?? '';
@@ -180,7 +198,6 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
         ),
       ),
     );
-    _displayedNoteTitle = _readNoteTitle();
     _media = ref.read(memoMediaServiceProvider);
     unawaited(_media.prepareEntry(widget.entryId, entry?.bodyJson));
     final repository = ref.read(memoActionsProvider);
@@ -302,16 +319,12 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
     WidgetsBinding.instance.addPostFrameCallback((_) => row.dispose());
   }
 
-  /// 正文由编辑器自行监听，只在页头标题或失败提示变化时刷新页面外壳。
+  /// 正文由编辑器自行监听，只在保存失败状态变化时刷新页面外壳。
   void _saveChanged() {
     try {
-      final title = _readNoteTitle();
       final failed = _draft.state == MemoSaveState.failed;
-      if (mounted && (title != _displayedNoteTitle || failed != _saveFailed)) {
-        setState(() {
-          _displayedNoteTitle = title;
-          _saveFailed = failed;
-        });
+      if (mounted && failed != _saveFailed) {
+        setState(() => _saveFailed = failed);
       }
       if (!_draft.dirty) {
         final drafts = {...ref.read(memoProtectedDraftsProvider)}
@@ -329,20 +342,9 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
     }
   }
 
-  /// 页头只需要首段摘要，卡片使用固定页面名称而不读取正文。
-  String _readNoteTitle() => _card
-      ? ''
-      : _quill.document
-            .getPlainText(0, _quill.document.length.clamp(0, 256))
-            // 图片占位符不进入标题，避免页头出现无意义符号。
-            .replaceAll('\uFFFC', '')
-            .trimLeft()
-            .split('\n')
-            .first
-            .trim();
-
+  /// 编辑中的输入持续刷新草稿；删除后的输入不再写回。
   void _changed() {
-    if (!_identityValid || _readOnly) return;
+    if (_deleted || !_identityValid || _readOnly) return;
     _lastEditContext = ref
         .read(productAnalyticsControllerProvider)
         .captureContext(parent: _analyticsContext);
@@ -436,11 +438,14 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
       return;
     }
     try {
-      final picked = await ImagePicker().pickImage(
-        source: ImageSource.gallery,
-        maxWidth: 2048,
-        maxHeight: 2048,
-        imageQuality: 85,
+      // 系统图片选择器同样按遮挡层处理，选择期间键盘收起不退出编辑。
+      final picked = await _runOverlay(
+        () => ImagePicker().pickImage(
+          source: ImageSource.gallery,
+          maxWidth: 2048,
+          maxHeight: 2048,
+          imageQuality: 85,
+        ),
       );
       if (picked == null || !mounted) return;
       final bytes = await picked.readAsBytes();
@@ -535,73 +540,75 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
     final index = memoImageEmbedIndex(controller.document, node);
     if (index == null) return;
     final l = AppLocalizations.of(context);
-    final action = await showAppSheet<({_MemoImageAction kind, int? percent})>(
-      context: context,
-      heightFactor: 0.6,
-      child: AppSheet(
-        title: l.memoImageActionsTitle,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: AppDimens.p16),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  l.memoImageSize,
-                  style: AppTextTokens.label(context),
+    final action = await _runOverlay(
+      () => showAppSheet<({_MemoImageAction kind, int? percent})>(
+        context: context,
+        heightFactor: 0.6,
+        child: AppSheet(
+          title: l.memoImageActionsTitle,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: AppDimens.p16),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    l.memoImageSize,
+                    style: AppTextTokens.label(context),
+                  ),
                 ),
               ),
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppDimens.p16,
-                vertical: AppDimens.p8,
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppDimens.p16,
+                  vertical: AppDimens.p8,
+                ),
+                child: Wrap(
+                  spacing: AppDimens.p8,
+                  children: [
+                    for (final percent in const [25, 50, 75, 100])
+                      ChoiceChip(
+                        label: Text('$percent%'),
+                        selected: image.percent == percent,
+                        onSelected: (_) => Navigator.pop(context, (
+                          kind: _MemoImageAction.resize,
+                          percent: percent,
+                        )),
+                      ),
+                  ],
+                ),
               ),
-              child: Wrap(
-                spacing: AppDimens.p8,
-                children: [
-                  for (final percent in const [25, 50, 75, 100])
-                    ChoiceChip(
-                      label: Text('$percent%'),
-                      selected: image.percent == percent,
-                      onSelected: (_) => Navigator.pop(context, (
-                        kind: _MemoImageAction.resize,
-                        percent: percent,
-                      )),
-                    ),
-                ],
-              ),
-            ),
-            const Divider(height: AppDimens.p16),
-            ListTile(
-              leading: const Icon(AppIcons.download),
-              title: Text(l.memoImageSave),
-              onTap: () => Navigator.pop(context, (
-                kind: _MemoImageAction.save,
-                percent: null,
-              )),
-            ),
-            if (!_readOnly)
+              const Divider(height: AppDimens.p16),
               ListTile(
-                leading: const Icon(AppIcons.copy),
-                title: Text(l.memoImageCut),
+                leading: const Icon(AppIcons.download),
+                title: Text(l.memoImageSave),
                 onTap: () => Navigator.pop(context, (
-                  kind: _MemoImageAction.cut,
+                  kind: _MemoImageAction.save,
                   percent: null,
                 )),
               ),
-            if (!_readOnly)
-              ListTile(
-                leading: const Icon(AppIcons.delete),
-                title: Text(l.memoImageDelete),
-                onTap: () => Navigator.pop(context, (
-                  kind: _MemoImageAction.delete,
-                  percent: null,
-                )),
-              ),
-            const SizedBox(height: AppDimens.p8),
-          ],
+              if (!_readOnly)
+                ListTile(
+                  leading: const Icon(AppIcons.copy),
+                  title: Text(l.memoImageCut),
+                  onTap: () => Navigator.pop(context, (
+                    kind: _MemoImageAction.cut,
+                    percent: null,
+                  )),
+                ),
+              if (!_readOnly)
+                ListTile(
+                  leading: const Icon(AppIcons.delete),
+                  title: Text(l.memoImageDelete),
+                  onTap: () => Navigator.pop(context, (
+                    kind: _MemoImageAction.delete,
+                    percent: null,
+                  )),
+                ),
+              const SizedBox(height: AppDimens.p8),
+            ],
+          ),
         ),
       ),
     );
@@ -763,7 +770,7 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
 
   /// 显式保存记录点击与完成，自动保存不会制造重复的保存按钮行为。
   Future<bool> _save({bool explicit = false}) async {
-    if (_busy || !_identityValid) return false;
+    if (_deleted || _busy || !_identityValid) return false;
     final analyticsContext = ref
         .read(productAnalyticsControllerProvider)
         .captureContext(parent: _analyticsContext);
@@ -787,6 +794,8 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
     _explicitSaveContext = explicit ? analyticsContext : null;
     try {
       await _draft.flush();
+      // 新建笔记保存后没有路由传入的快照，用本次写入的条目补上导出与删除入口。
+      _savedEntry = _draft.value ?? _savedEntry;
       return mounted && _identityValid;
     } catch (error, stackTrace) {
       logger.error('MemoEditor', '保存内容失败，草稿已保留', error.runtimeType, stackTrace);
@@ -808,6 +817,7 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
   }
 
   Future<bool> _prepareLeave() async {
+    if (_deleted) return true;
     if (_busy) return false;
     if (_identityValid && _draft.dirty) {
       if (_card) {
@@ -819,15 +829,48 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
     return true;
   }
 
-  /// 保存成功后停留在正文只读态；失败时保留编辑入口与草稿。
-  Future<void> _finishEditing() async {
-    if (!await _save(explicit: true) || !mounted) return;
-    FocusScope.of(context).unfocus();
-    setState(() {
-      _readOnly = true;
-      _quill.readOnly = true;
-    });
-    _publishAnalyticsPage();
+  /// 当前笔记的持久化条目：已保存过就用最新快照，否则用路由传入的条目。
+  MemoEntry? get _entry => _savedEntry ?? widget.entry;
+
+  /// 退出编辑态：先落盘，成功后才切回只读；失败保留编辑态与草稿。
+  ///
+  /// [explicit] 为 true 表示用户按了保存按钮，按显式保存记录埋点。
+  Future<void> _exitEditing({required bool explicit}) async {
+    if (_readOnly || _exiting) return;
+    _exiting = true;
+    try {
+      if (!await _save(explicit: explicit) || !mounted) return;
+      _inputMode.setEditing(false);
+      FocusScope.of(context).unfocus();
+      setState(() {
+        _readOnly = true;
+        _quill.readOnly = true;
+      });
+      _publishAnalyticsPage();
+    } finally {
+      _exiting = false;
+    }
+  }
+
+  /// 底部「编辑」入口进入编辑态，选区内有光标时沿用原位置。
+  void _startEditing() {
+    if (!_readOnly || !_identityValid || _busy) return;
+    try {
+      setState(() {
+        _readOnly = false;
+        _quill.readOnly = false;
+      });
+      _inputMode.setEditing(true);
+      _publishAnalyticsPage();
+    } catch (error, stackTrace) {
+      logger.error(
+        'MemoEditor',
+        '进入备忘录编辑失败',
+        safeErrorSummary(error),
+        stackTrace,
+      );
+      _showEditError();
+    }
   }
 
   /// 查看态的点击只负责定位和切换模式，键盘由编辑实例完成布局后唤起。
@@ -854,6 +897,7 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
         _readOnly = false;
         _quill.readOnly = false;
       });
+      _inputMode.setEditing(true);
       _publishAnalyticsPage();
     } catch (error, stackTrace) {
       logger.error(
@@ -884,11 +928,39 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    // 前后台切换只更新键盘判定基线，不据此退出编辑态。
+    _inputMode.updateLifecycle(state);
     if (!_card &&
         _identityValid &&
         (state == AppLifecycleState.inactive ||
             state == AppLifecycleState.paused)) {
       unawaited(_draft.flush().catchError((Object _) {}));
+    }
+  }
+
+  /// 键盘可见性变化是“用户收起键盘”的主要来源；弹层与切后台不参与判定。
+  @override
+  void didChangeMetrics() {
+    super.didChangeMetrics();
+    if (!mounted || _card || _readOnly) return;
+    if (_inputMode.updateKeyboardInset(_keyboardInset())) {
+      unawaited(_exitEditing(explicit: false));
+    }
+  }
+
+  /// 从当前视图读取键盘高度并换算为逻辑像素，避免依赖尚未重建的 MediaQuery。
+  double _keyboardInset() {
+    try {
+      final view = View.of(context);
+      return view.viewInsets.bottom / view.devicePixelRatio;
+    } catch (error, stackTrace) {
+      logger.error(
+        'MemoEditor',
+        '读取键盘高度失败',
+        safeErrorSummary(error),
+        stackTrace,
+      );
+      return 0;
     }
   }
 
@@ -901,6 +973,7 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
     _leaveGuards.remove(_prepareLeave);
     WidgetsBinding.instance.removeObserver(this);
     _changes?.cancel();
+    _focusRequest.dispose();
     _draft.removeListener(_saveChanged);
     _draft.dispose();
     _title.dispose();
@@ -918,6 +991,7 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
     ref.watch(currentAccountIdProvider);
     ref.watch(authIdentityGenerationProvider);
     final valid = _identityValid;
+    final editing = valid && !_readOnly;
     final status = _saveFailed ? l.memoSaveFailed : '';
     final saveButton = AppPrimaryButton(
       busy: _busy,
@@ -950,46 +1024,33 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
     return PopScope(
       canPop: _leave,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) unawaited(_back());
+        if (didPop) return;
+        // 编辑态返回只退出编辑，不离开页面；只读态按离开守卫返回列表。
+        if (editing) {
+          unawaited(_exitEditing(explicit: false));
+        } else {
+          unawaited(_back());
+        }
       },
       child: Scaffold(
         body: Column(
           children: [
-            PrimaryHeader(
-              showBack: true,
-              actions: valid
-                  ? [
-                      // 只读态提供当前这篇的导出入口，导出再进入格式选择。
-                      if (_readOnly && widget.entry != null)
-                        HeaderIconAction(
-                          icon: AppIcons.share,
-                          tooltip: l.memoExport,
-                          onPressed: () => showMemoExportSheet(
-                            context,
-                            entry: widget.entry!,
-                          ),
-                        ),
-                      QuillToolbarSearchButton(
-                        controller: _quill,
-                        options: QuillToolbarSearchButtonOptions(
-                          iconData: AppIcons.search,
-                          iconSize: AppDimens.icon20,
-                          iconButtonFactor: 1,
-                          tooltip: l.memoSearch,
-                        ),
-                      ),
-                      if (!_readOnly)
-                        HeaderTextAction(
-                          label: l.commonSave,
-                          onPressed: _busy ? null : _finishEditing,
-                        ),
-                    ]
+            MemoDetailHeader(
+              editing: editing,
+              controller: _quill,
+              onBack: editing
+                  ? () => unawaited(_exitEditing(explicit: false))
+                  : () => unawaited(_back()),
+              onExport: valid && _entry != null && !editing
+                  ? () => unawaited(_export())
                   : null,
-              title: _displayedNoteTitle.isNotEmpty
-                  ? _displayedNoteTitle
-                  : (_readOnly || widget.entry != null
-                        ? l.memoUntitled
-                        : l.memoNewNote),
+              onFind: valid && !editing ? () => unawaited(_openFind()) : null,
+              onDelete: valid && _entry != null && !editing
+                  ? () => unawaited(_deleteNote())
+                  : null,
+              onSave: editing && !_busy
+                  ? () => unawaited(_exitEditing(explicit: true))
+                  : null,
             ),
             Expanded(
               child: !valid
@@ -1001,6 +1062,7 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
                         controller: _quill,
                         scrollState: _editorScrollState,
                         readOnly: _readOnly,
+                        focusRequest: _focusRequest,
                         contextMenuBuilder: _selectionMenu,
                         onTapUp: _beginEditing,
                         onEditError: _showEditError,
@@ -1010,32 +1072,34 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
                       ),
                     ),
             ),
-            if (valid && !_readOnly)
-              SafeArea(
-                top: false,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (_saveFailed)
-                      Semantics(liveRegion: true, child: Text(status)),
-                    Padding(
-                      padding: const EdgeInsets.all(AppDimens.p8),
-                      child: Material(
-                        color: AppTokens.surface(context),
-                        borderRadius: BorderRadius.circular(AppDimens.radius28),
-                        clipBehavior: Clip.antiAlias,
-                        child: TextFieldTapRegion(child: _toolbar(l)),
+            if (valid && editing && _saveFailed) _saveFailedHint(status),
+            if (valid)
+              editing
+                  ? TextFieldTapRegion(
+                      child: MemoEditingBottomBar(
+                        onFormat: () => unawaited(_showFormatPanel()),
+                        onInsertImage: () => unawaited(_insertImage()),
+                        onAdd: () => unawaited(_showAddSheet()),
+                        onPasteImage: _pendingImageValue == null
+                            ? null
+                            : _pastePendingImage,
                       ),
-                    ),
-                  ],
-                ),
-              ),
+                    )
+                  : MemoReadOnlyBottomBar(onEdit: _busy ? null : _startEditing),
           ],
         ),
       ),
     );
   }
+
+  /// 保存失败提示与内容区共用页面宽度，只读态不占据底部空间。
+  Widget _saveFailedHint(String status) => Semantics(
+    liveRegion: true,
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: AppDimens.p16),
+      child: Text(status, style: AppTextTokens.label(context)),
+    ),
+  );
 
   /// 文本菜单只在正文视口内定位，全选长文时也不覆盖头部或键盘上方的功能栏。
   Widget _selectionMenu(BuildContext context, QuillRawEditorState state) {
@@ -1144,56 +1208,94 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
     ],
   );
 
-  /// 高频行内格式与格式面板入口保持在单行，其余按钮收进底部面板。
-  Widget _toolbar(AppLocalizations l) => ListenableBuilder(
-    listenable: _quill,
-    builder: (context, _) => SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        children: [
-          MemoHistoryButtons(controller: _quill),
-          IconButton(
-            tooltip: l.memoInsertImage,
-            icon: const Icon(AppIcons.image, size: AppDimens.icon20),
-            onPressed: _busy ? null : _insertImage,
-          ),
-          if (_pendingImageValue != null)
-            IconButton(
-              tooltip: l.memoImagePaste,
-              icon: const Icon(AppIcons.paste, size: AppDimens.icon20),
-              onPressed: _busy ? null : _pastePendingImage,
-            ),
-          _inlineButton(l.memoBold, AppIcons.bold, Attribute.bold),
-          _inlineButton(l.memoItalic, AppIcons.italic, Attribute.italic),
-          _inlineButton(
-            l.memoUnderline,
-            AppIcons.underline,
-            Attribute.underline,
-          ),
-          _inlineButton(
-            l.memoStrikethrough,
-            AppIcons.strikethrough,
-            Attribute.strikeThrough,
-          ),
-          _inlineButton(
-            l.memoInlineCode,
-            AppIcons.inlineCode,
-            Attribute.inlineCode,
-          ),
-          IconButton(
-            tooltip: l.memoFormatLink,
-            icon: const Icon(AppIcons.link, size: AppDimens.icon20),
-            onPressed: _busy || _quill.selection.isCollapsed ? null : _editLink,
-          ),
-          IconButton(
-            tooltip: l.memoFormatPanelTitle,
-            icon: const Icon(AppIcons.format, size: AppDimens.icon20),
-            onPressed: _busy ? null : _showFormatPanel,
-          ),
-        ],
+  /// 弹层与系统选择器统一入口：打开期间压制“键盘收起即退出编辑”。
+  ///
+  /// 命令式弹层会主动收起键盘；关闭后若仍在编辑态则重新聚焦正文继续输入。
+  Future<T> _runOverlay<T>(Future<T> Function() open) async {
+    _inputMode.beginOverlay();
+    if (!_readOnly) FocusScope.of(context).unfocus();
+    try {
+      return await open();
+    } finally {
+      if (_inputMode.endOverlay()) _resumeEditingInput();
+    }
+  }
+
+  /// 弹层关闭后回到正文继续编辑；只读态或已离开页面时不做处理。
+  void _resumeEditingInput() {
+    if (!mounted || _readOnly || !_identityValid) return;
+    // 等弹层退场动画开始后再请求焦点，避免请求被仍在栈顶的路由吞掉。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !_readOnly) _focusRequest.request();
+    });
+  }
+
+  /// 打开「添加」弹层：待办事项与代码块写入当前选区后立即关闭。
+  Future<void> _showAddSheet() async {
+    final l = AppLocalizations.of(context);
+    try {
+      await _runOverlay(() => showMemoInsertSheet(context, controller: _quill));
+    } catch (error, stackTrace) {
+      logger.error(
+        'MemoEditor',
+        '打开添加弹层失败',
+        safeErrorSummary(error),
+        stackTrace,
+      );
+      if (mounted && _identityValid) {
+        showToast(context, l.commonOperationFailed);
+      }
+    }
+  }
+
+  /// 查找暂用编辑器自带的搜索弹窗，只读与编辑态都可打开。
+  Future<void> _openFind() async {
+    final l = AppLocalizations.of(context);
+    try {
+      await _runOverlay(
+        () => showDialog<void>(
+          context: context,
+          builder: (_) => QuillToolbarSearchDialog(controller: _quill),
+        ),
+      );
+    } catch (error, stackTrace) {
+      logger.error('MemoEditor', '打开查找失败', safeErrorSummary(error), stackTrace);
+      if (mounted && _identityValid) {
+        showToast(context, l.commonOperationFailed);
+      }
+    }
+  }
+
+  /// 只读态导出当前这篇，格式选择与生成分享沿用现有导出流程。
+  Future<void> _export() async {
+    final entry = _entry;
+    if (entry == null || _busy) return;
+    await _runOverlay(() => showMemoExportSheet(context, entry: entry));
+  }
+
+  /// 省略号菜单删除：走统一删除弹窗，删除成功后返回列表。
+  Future<void> _deleteNote() async {
+    final entry = _entry;
+    if (entry == null || _busy) return;
+    // 统计目录只允许 memos_note_deleted 来自 app 页面 memos。
+    final deleted = await _runOverlay(
+      () => confirmMemoEntryDeletion(
+        context,
+        ref,
+        entry,
+        target: widget.target,
+        pageId: 'memos',
       ),
-    ),
-  );
+    );
+    if (!deleted || !mounted) return;
+    // 条目已删除，清掉草稿并阻止后续自动保存把它重新建出来。
+    _deleted = true;
+    final drafts = {...ref.read(memoProtectedDraftsProvider)}
+      ..remove(_draftKey);
+    ref.read(memoProtectedDraftsProvider.notifier).set(drafts);
+    setState(() => _leave = true);
+    Navigator.of(context).pop();
+  }
 
   /// 行内开关在当前选区命中时使用主操作色。
   Widget _inlineButton(String tooltip, IconData icon, Attribute attribute) {
@@ -1213,171 +1315,218 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
   Future<void> _showFormatPanel() async {
     final l = AppLocalizations.of(context);
     try {
-      await showAppSheet<void>(
-        context: context,
-        heightFactor: 0.8,
-        child: AppSheet(
-          title: l.memoFormatPanelTitle,
-          child: ListenableBuilder(
-            listenable: _quill,
-            builder: (context, _) {
-              final attributes = memoSelectionStyle(_quill).attributes;
-              final header = attributes[Attribute.header.key]?.value;
-              final list = attributes[Attribute.list.key]?.value;
-              final body =
-                  !attributes.containsKey(Attribute.header.key) &&
-                  !attributes.containsKey(Attribute.list.key) &&
-                  !attributes.containsKey(Attribute.blockQuote.key) &&
-                  !attributes.containsKey(Attribute.codeBlock.key);
-              return ListView(
-                padding: EdgeInsets.zero,
-                children: [
-                  _formatGroup(
-                    context,
-                    l.memoFormatParagraph,
-                    Wrap(
-                      spacing: AppDimens.p8,
-                      runSpacing: AppDimens.p8,
-                      children: [
-                        _choice(context, l.memoFormatParagraph, body, () {
-                          memoApplyParagraphType(_quill, null);
-                        }),
-                        for (final level in [1, 2, 3])
-                          _choice(context, 'H$level', header == level, () {
-                            memoSetHeader(_quill, level);
-                          }),
-                        _choice(
-                          context,
-                          l.memoQuote,
-                          attributes.containsKey(Attribute.blockQuote.key),
-                          () => memoToggleParagraphBlock(
-                            _quill,
-                            Attribute.blockQuote,
+      await _runOverlay(
+        () => showAppSheet<void>(
+          context: context,
+          heightFactor: 0.8,
+          child: AppSheet(
+            title: l.memoFormatPanelTitle,
+            child: ListenableBuilder(
+              listenable: _quill,
+              builder: (context, _) {
+                final attributes = memoSelectionStyle(_quill).attributes;
+                final header = attributes[Attribute.header.key]?.value;
+                final list = attributes[Attribute.list.key]?.value;
+                final body =
+                    !attributes.containsKey(Attribute.header.key) &&
+                    !attributes.containsKey(Attribute.list.key) &&
+                    !attributes.containsKey(Attribute.blockQuote.key) &&
+                    !attributes.containsKey(Attribute.codeBlock.key);
+                return ListView(
+                  padding: EdgeInsets.zero,
+                  children: [
+                    // 行内格式与链接保留原有能力，面板顶部一行直达。
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: AppDimens.p16),
+                      child: Wrap(
+                        spacing: AppDimens.p8,
+                        runSpacing: AppDimens.p8,
+                        children: [
+                          _inlineButton(
+                            l.memoBold,
+                            AppIcons.bold,
+                            Attribute.bold,
                           ),
-                        ),
-                        _choice(
-                          context,
-                          l.memoCodeBlock,
-                          attributes.containsKey(Attribute.codeBlock.key),
-                          () => memoToggleParagraphBlock(
-                            _quill,
-                            Attribute.codeBlock,
+                          _inlineButton(
+                            l.memoItalic,
+                            AppIcons.italic,
+                            Attribute.italic,
                           ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  _formatGroup(
-                    context,
-                    l.memoFormatLists,
-                    Row(
-                      children: [
-                        _listButton(
-                          context,
-                          list == 'ordered',
-                          l.memoOrderedList,
-                          AppIcons.orderedList,
-                          'ordered',
-                        ),
-                        _listButton(
-                          context,
-                          list == 'bullet',
-                          l.memoBulletList,
-                          AppIcons.bulletList,
-                          'bullet',
-                        ),
-                        _listButton(
-                          context,
-                          list == 'checked' || list == 'unchecked',
-                          l.memoCheckList,
-                          AppIcons.checklist,
-                          'unchecked',
-                        ),
-                        const SizedBox(width: AppDimens.p8),
-                        IconButton(
-                          tooltip: MaterialLocalizations.of(
-                            context,
-                          ).backButtonTooltip,
-                          icon: const Icon(
-                            AppIcons.indentDecrease,
-                            size: AppDimens.icon20,
+                          _inlineButton(
+                            l.memoUnderline,
+                            AppIcons.underline,
+                            Attribute.underline,
                           ),
-                          onPressed: () => _indent(-1),
-                        ),
-                        IconButton(
-                          tooltip: MaterialLocalizations.of(
-                            context,
-                          ).nextPageTooltip,
-                          icon: const Icon(
-                            AppIcons.indentIncrease,
-                            size: AppDimens.icon20,
+                          _inlineButton(
+                            l.memoStrikethrough,
+                            AppIcons.strikethrough,
+                            Attribute.strikeThrough,
                           ),
-                          onPressed: () => _indent(1),
-                        ),
-                      ],
-                    ),
-                  ),
-                  _formatGroup(
-                    context,
-                    l.memoFormatAlign,
-                    Row(
-                      children: [
-                        _alignButton(
-                          context,
-                          'left',
-                          l.memoAlignLeft,
-                          AppIcons.alignLeft,
-                        ),
-                        _alignButton(
-                          context,
-                          'center',
-                          l.memoAlignCenter,
-                          AppIcons.alignCenter,
-                        ),
-                        _alignButton(
-                          context,
-                          'right',
-                          l.memoAlignRight,
-                          AppIcons.alignRight,
-                        ),
-                        _alignButton(
-                          context,
-                          'justify',
-                          l.memoAlignJustify,
-                          AppIcons.alignJustify,
-                        ),
-                      ],
-                    ),
-                  ),
-                  _formatGroup(
-                    context,
-                    l.memoFormatSize,
-                    _sizeChoices(context, l),
-                  ),
-                  _formatGroup(
-                    context,
-                    l.memoFormatColor,
-                    _palette(context, l, highlight: false),
-                  ),
-                  _formatGroup(
-                    context,
-                    l.memoFormatHighlight,
-                    _palette(context, l, highlight: true),
-                  ),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: TextButton.icon(
-                      onPressed: () => memoClearFormat(_quill),
-                      icon: const Icon(
-                        AppIcons.clearFormat,
-                        size: AppDimens.icon20,
+                          _inlineButton(
+                            l.memoInlineCode,
+                            AppIcons.inlineCode,
+                            Attribute.inlineCode,
+                          ),
+                          IconButton(
+                            tooltip: l.memoFormatLink,
+                            icon: const Icon(
+                              AppIcons.link,
+                              size: AppDimens.icon20,
+                            ),
+                            onPressed: _busy || _quill.selection.isCollapsed
+                                ? null
+                                : _editLink,
+                          ),
+                        ],
                       ),
-                      label: Text(l.memoFormatClear),
                     ),
-                  ),
-                ],
-              );
-            },
+                    _formatGroup(
+                      context,
+                      l.memoFormatParagraph,
+                      Wrap(
+                        spacing: AppDimens.p8,
+                        runSpacing: AppDimens.p8,
+                        children: [
+                          _choice(context, l.memoFormatParagraph, body, () {
+                            memoApplyParagraphType(_quill, null);
+                          }),
+                          for (final level in [1, 2, 3])
+                            _choice(context, 'H$level', header == level, () {
+                              memoSetHeader(_quill, level);
+                            }),
+                          _choice(
+                            context,
+                            l.memoQuote,
+                            attributes.containsKey(Attribute.blockQuote.key),
+                            () => memoToggleParagraphBlock(
+                              _quill,
+                              Attribute.blockQuote,
+                            ),
+                          ),
+                          _choice(
+                            context,
+                            l.memoCodeBlock,
+                            attributes.containsKey(Attribute.codeBlock.key),
+                            () => memoToggleParagraphBlock(
+                              _quill,
+                              Attribute.codeBlock,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    _formatGroup(
+                      context,
+                      l.memoFormatLists,
+                      Row(
+                        children: [
+                          _listButton(
+                            context,
+                            list == 'ordered',
+                            l.memoOrderedList,
+                            AppIcons.orderedList,
+                            'ordered',
+                          ),
+                          _listButton(
+                            context,
+                            list == 'bullet',
+                            l.memoBulletList,
+                            AppIcons.bulletList,
+                            'bullet',
+                          ),
+                          _listButton(
+                            context,
+                            list == 'checked' || list == 'unchecked',
+                            l.memoCheckList,
+                            AppIcons.checklist,
+                            'unchecked',
+                          ),
+                          const SizedBox(width: AppDimens.p8),
+                          IconButton(
+                            tooltip: MaterialLocalizations.of(
+                              context,
+                            ).backButtonTooltip,
+                            icon: const Icon(
+                              AppIcons.indentDecrease,
+                              size: AppDimens.icon20,
+                            ),
+                            onPressed: () => _indent(-1),
+                          ),
+                          IconButton(
+                            tooltip: MaterialLocalizations.of(
+                              context,
+                            ).nextPageTooltip,
+                            icon: const Icon(
+                              AppIcons.indentIncrease,
+                              size: AppDimens.icon20,
+                            ),
+                            onPressed: () => _indent(1),
+                          ),
+                        ],
+                      ),
+                    ),
+                    _formatGroup(
+                      context,
+                      l.memoFormatAlign,
+                      Row(
+                        children: [
+                          _alignButton(
+                            context,
+                            'left',
+                            l.memoAlignLeft,
+                            AppIcons.alignLeft,
+                          ),
+                          _alignButton(
+                            context,
+                            'center',
+                            l.memoAlignCenter,
+                            AppIcons.alignCenter,
+                          ),
+                          _alignButton(
+                            context,
+                            'right',
+                            l.memoAlignRight,
+                            AppIcons.alignRight,
+                          ),
+                          _alignButton(
+                            context,
+                            'justify',
+                            l.memoAlignJustify,
+                            AppIcons.alignJustify,
+                          ),
+                        ],
+                      ),
+                    ),
+                    _formatGroup(
+                      context,
+                      l.memoFormatSize,
+                      _sizeChoices(context, l),
+                    ),
+                    _formatGroup(
+                      context,
+                      l.memoFormatColor,
+                      _palette(context, l, highlight: false),
+                    ),
+                    _formatGroup(
+                      context,
+                      l.memoFormatHighlight,
+                      _palette(context, l, highlight: true),
+                    ),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        onPressed: () => memoClearFormat(_quill),
+                        icon: const Icon(
+                          AppIcons.clearFormat,
+                          size: AppDimens.icon20,
+                        ),
+                        label: Text(l.memoFormatClear),
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
           ),
         ),
       );
@@ -1563,53 +1712,55 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
     );
     String? error;
     try {
-      final value = await showDialog<String>(
-        context: context,
-        builder: (context) => StatefulBuilder(
-          builder: (context, update) {
-            void submit() {
-              final text = controller.text.trim();
-              if (text.isEmpty) {
-                Navigator.pop(context, '');
-                return;
+      final value = await _runOverlay(
+        () => showDialog<String>(
+          context: context,
+          builder: (context) => StatefulBuilder(
+            builder: (context, update) {
+              void submit() {
+                final text = controller.text.trim();
+                if (text.isEmpty) {
+                  Navigator.pop(context, '');
+                  return;
+                }
+                if (!isMemoLink(text)) {
+                  update(() => error = l.memoLinkInvalid);
+                  return;
+                }
+                Navigator.pop(context, text);
               }
-              if (!isMemoLink(text)) {
-                update(() => error = l.memoLinkInvalid);
-                return;
-              }
-              Navigator.pop(context, text);
-            }
 
-            return AlertDialog(
-              title: Text(l.memoLinkTitle),
-              content: SizedBox(
-                width: 420,
-                child: TextField(
-                  controller: controller,
-                  autofocus: true,
-                  keyboardType: TextInputType.url,
-                  maxLength: memoLinkMaxLength,
-                  decoration: InputDecoration(
-                    hintText: l.memoLinkHint,
-                    errorText: error,
+              return AlertDialog(
+                title: Text(l.memoLinkTitle),
+                content: SizedBox(
+                  width: 420,
+                  child: TextField(
+                    controller: controller,
+                    autofocus: true,
+                    keyboardType: TextInputType.url,
+                    maxLength: memoLinkMaxLength,
+                    decoration: InputDecoration(
+                      hintText: l.memoLinkHint,
+                      errorText: error,
+                    ),
+                    onSubmitted: (_) => submit(),
                   ),
-                  onSubmitted: (_) => submit(),
                 ),
-              ),
-              actions: [
-                if (existing is String && existing.isNotEmpty)
+                actions: [
+                  if (existing is String && existing.isNotEmpty)
+                    TextButton(
+                      onPressed: () => Navigator.pop(context, ''),
+                      child: Text(l.memoLinkRemove),
+                    ),
                   TextButton(
-                    onPressed: () => Navigator.pop(context, ''),
-                    child: Text(l.memoLinkRemove),
+                    onPressed: () => Navigator.pop(context),
+                    child: Text(l.commonCancel),
                   ),
-                TextButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: Text(l.commonCancel),
-                ),
-                TextButton(onPressed: submit, child: Text(l.commonConfirm)),
-              ],
-            );
-          },
+                  TextButton(onPressed: submit, child: Text(l.commonConfirm)),
+                ],
+              );
+            },
+          ),
         ),
       );
       if (!mounted || value == null) return;

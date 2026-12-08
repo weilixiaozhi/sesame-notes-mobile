@@ -81,6 +81,9 @@ class AppPopupMenu extends StatelessWidget {
   /// 暂停操作时同时禁用菜单触发。
   final bool enabled;
 
+  /// 触发入口的触达边长；默认沿用页面头部的紧凑尺寸。
+  final double triggerSize;
+
   /// 菜单宽度：固定值让弹窗比省略号宽得多
   static const double menuWidth = 200;
 
@@ -98,6 +101,7 @@ class AppPopupMenu extends StatelessWidget {
     this.onSelected,
     this.tooltip,
     this.enabled = true,
+    this.triggerSize = AppDimens.headerActionSize,
   });
 
   /// 菜单沿触发按钮下缘展开，操作项之间自动绘制细分隔线。
@@ -139,7 +143,7 @@ class AppPopupMenu extends StatelessWidget {
         return entries;
       },
       child: SizedBox.square(
-        dimension: AppDimens.headerActionSize,
+        dimension: triggerSize,
         child: Icon(
           AppIcons.moreVertical,
           size: AppDimens.icon20,

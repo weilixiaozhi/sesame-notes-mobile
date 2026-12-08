@@ -10616,6 +10616,24 @@ abstract class AppLocalizations {
   /// **'Find'**
   String get memoSearch;
 
+  /// No description provided for @memoEdit.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit'**
+  String get memoEdit;
+
+  /// No description provided for @memoDeleteNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete note'**
+  String get memoDeleteNote;
+
+  /// No description provided for @memoInsertChecklist.
+  ///
+  /// In en, this message translates to:
+  /// **'To-do'**
+  String get memoInsertChecklist;
+
   /// No description provided for @memoDefaultColor.
   ///
   /// In en, this message translates to:

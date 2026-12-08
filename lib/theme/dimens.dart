@@ -95,6 +95,10 @@ class AppDimens {
   static const double analyticsFloatingSwitcherWidth = 144;
   static const double calendarRowHeight = 64;
   static const double memoRowMinHeight = 64;
+  // 备忘录详情的圆形顶栏按钮直径、底部胶囊最小高度与「添加」弹层图标容器边长。
+  static const double memoHeaderButtonSize = 40;
+  static const double memoBottomCapsuleHeight = 48;
+  static const double memoInsertIconSize = 52;
   static const double calendarEntryIconSize = 44;
   // 动作目录最多三列；名称区域随系统字号缩放，窄屏自动减少列数。
   static const double exerciseCardMinHeight = 88;

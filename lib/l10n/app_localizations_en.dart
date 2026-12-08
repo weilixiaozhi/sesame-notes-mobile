@@ -5834,6 +5834,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get memoSearch => 'Find';
 
   @override
+  String get memoEdit => 'Edit';
+
+  @override
+  String get memoDeleteNote => 'Delete note';
+
+  @override
+  String get memoInsertChecklist => 'To-do';
+
+  @override
   String get memoDefaultColor => 'Default color';
 
   @override

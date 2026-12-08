@@ -2759,6 +2759,9 @@
     "memoAlignRight": "Align right",
     "memoAlignJustify": "Justify",
     "memoSearch": "Find",
+    "memoEdit": "Edit",
+    "memoDeleteNote": "Delete note",
+    "memoInsertChecklist": "To-do",
     "memoDefaultColor": "Default color",
     "memoDefaultHighlight": "No highlight"
 }

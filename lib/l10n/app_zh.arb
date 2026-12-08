@@ -2759,6 +2759,9 @@
     "memoAlignRight": "右对齐",
     "memoAlignJustify": "两端对齐",
     "memoSearch": "查找",
+    "memoEdit": "编辑",
+    "memoDeleteNote": "删除备忘录",
+    "memoInsertChecklist": "待办事项",
     "memoDefaultColor": "默认颜色",
     "memoDefaultHighlight": "无高亮"
 }

@@ -6,8 +6,9 @@ import '../../../../l10n/app_localizations.dart';
 import '../../../../shared/widgets/toast.dart';
 import '../../../../theme/dimens.dart';
 import '../../../../theme/icons/app_icons.dart';
+import 'memo_header_circle_action.dart';
 
-/// 撤销与重做共用文档订阅，工具栏退出或控制器替换时由框架对称释放。
+/// 撤销与重做共用文档订阅，顶栏退出或控制器替换时由框架对称释放。
 class MemoHistoryButtons extends StatelessWidget {
   /// 操作始终作用于当前编辑器的同一份撤销历史。
   const MemoHistoryButtons({super.key, required this.controller});
@@ -37,16 +38,17 @@ class MemoHistoryButtons extends StatelessWidget {
       return Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          IconButton(
+          MemoHeaderCircleAction(
             tooltip: l.undo,
-            icon: const Icon(AppIcons.undo, size: AppDimens.icon20),
+            icon: AppIcons.undo,
             onPressed: controller.hasUndo
                 ? () => _apply(context, undo: true)
                 : null,
           ),
-          IconButton(
+          const SizedBox(width: AppDimens.p8),
+          MemoHeaderCircleAction(
             tooltip: l.redo,
-            icon: const Icon(AppIcons.redo, size: AppDimens.icon20),
+            icon: AppIcons.redo,
             onPressed: controller.hasRedo
                 ? () => _apply(context, undo: false)
                 : null,

@@ -11,6 +11,15 @@ class MemoEditorScrollState {
   double offset = 0;
 }
 
+/// 页面请求正文重新获得输入焦点（例如弹层关闭后回到编辑）。
+///
+/// 通知对象与页面同生命周期，正文实例只在挂载期间监听，模式切换后由新实例
+/// 继续接收请求，不依赖跨实例复用的 GlobalKey。
+class MemoEditorFocusRequest extends ChangeNotifier {
+  /// 请求当前正文实例聚焦并弹出键盘。
+  void request() => notifyListeners();
+}
+
 /// 将焦点树的卸载通知交给持有输入连接的编辑器实例。
 class _MemoEditorFocusNode extends FocusNode {
   /// 输入连接与焦点由同一个模式实例持有。
@@ -38,6 +47,7 @@ class MemoEditorSurface extends StatefulWidget {
     required this.contextMenuBuilder,
     required this.onEditError,
     required this.embedBuilders,
+    this.focusRequest,
   });
 
   final QuillController controller;
@@ -46,6 +56,9 @@ class MemoEditorSurface extends StatefulWidget {
   final bool Function(TapUpDetails, TextPosition Function(Offset)) onTapUp;
   final Widget Function(BuildContext, QuillRawEditorState) contextMenuBuilder;
   final VoidCallback onEditError;
+
+  /// 页面通过它请求正文重新聚焦，用于弹层关闭后恢复键盘。
+  final MemoEditorFocusRequest? focusRequest;
 
   /// 正文自定义嵌入（图片）的渲染器；只读与编辑实例共用同一组。
   final Iterable<EmbedBuilder> embedBuilders;
@@ -67,6 +80,7 @@ class _MemoEditorSurfaceState extends State<MemoEditorSurface> {
   void initState() {
     super.initState();
     _focus = _MemoEditorFocusNode(_closeInputForDetach);
+    widget.focusRequest?.addListener(_requestKeyboard);
     _scroll = ScrollController(
       initialScrollOffset: widget.scrollState.offset,
       keepScrollOffset: false,
@@ -92,6 +106,22 @@ class _MemoEditorSurfaceState extends State<MemoEditorSurface> {
         widget.onEditError();
       }
     });
+  }
+
+  /// 页面请求重新聚焦时沿用编辑器自身的键盘请求入口。
+  void _requestKeyboard() {
+    if (!mounted || widget.readOnly) return;
+    try {
+      _editorKey.currentState?.requestKeyboard();
+    } catch (error, stackTrace) {
+      logger.error(
+        'MemoEditor',
+        '恢复备忘录输入焦点失败',
+        safeErrorSummary(error),
+        stackTrace,
+      );
+      widget.onEditError();
+    }
   }
 
   /// 连续记录实际滚动位置，让滚动尚未停下的模式切换也能恢复当前视口。
@@ -147,6 +177,7 @@ class _MemoEditorSurfaceState extends State<MemoEditorSurface> {
       while (WidgetsBinding.instance.removeObserver(editor)) {}
     }
     _scroll.dispose();
+    widget.focusRequest?.removeListener(_requestKeyboard);
     _focus.dispose();
     super.dispose();
   }

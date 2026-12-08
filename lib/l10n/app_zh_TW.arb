@@ -2759,6 +2759,9 @@
     "memoAlignRight": "靠右對齊",
     "memoAlignJustify": "兩端對齊",
     "memoSearch": "尋找",
+    "memoEdit": "編輯",
+    "memoDeleteNote": "刪除備忘錄",
+    "memoInsertChecklist": "待辦事項",
     "memoDefaultColor": "預設顏色",
     "memoDefaultHighlight": "無螢光標記"
 }
