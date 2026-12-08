@@ -61,37 +61,40 @@ void main() {
     'created_at': firstEditedAt.toIso8601String(),
   };
 
+  /// 构造只含一条交易变更的分页响应，游标与变更号由调用方指定。
+  GetSyncPull200Response pageFor(
+    Map<String, dynamic> payload, {
+    required int cursor,
+    required DateTime envelopeTime,
+  }) => standardSerializers.deserializeWith(GetSyncPull200Response.serializer, {
+    'changes': [
+      {
+        'change_id': '$cursor',
+        'entity_type': 'transaction',
+        'entity_id': transactionId,
+        'ledger_id': ledgerId,
+        'action': 'upsert',
+        'payload': payload,
+        'updated_at': envelopeTime.toIso8601String(),
+        'device_id': '10000000-0000-4000-8000-000000000005',
+        'mutation_id': '10000000-0000-4000-8000-000000000006',
+      },
+    ],
+    'server_cursor': '$cursor',
+    'has_more': false,
+  })!;
+
   /// 把真实协议事件交给同步服务，断言投影与游标提交均完成。
   Future<void> pull(
     Map<String, dynamic> payload, {
     required int cursor,
     required DateTime envelopeTime,
   }) async {
-    final page = standardSerializers.deserializeWith(
-      GetSyncPull200Response.serializer,
-      {
-        'changes': [
-          {
-            'change_id': '$cursor',
-            'entity_type': 'transaction',
-            'entity_id': transactionId,
-            'ledger_id': ledgerId,
-            'action': 'upsert',
-            'payload': payload,
-            'updated_at': envelopeTime.toIso8601String(),
-            'device_id': '10000000-0000-4000-8000-000000000005',
-            'mutation_id': '10000000-0000-4000-8000-000000000006',
-          },
-        ],
-        'server_cursor': '$cursor',
-        'has_more': false,
-      },
-    )!;
     when(() => api.getSyncPull(since: any(named: 'since'))).thenAnswer(
       (_) async => Response(
         requestOptions: RequestOptions(path: '/api/v1/sync/pull'),
         statusCode: 200,
-        data: page,
+        data: pageFor(payload, cursor: cursor, envelopeTime: envelopeTime),
       ),
     );
     expect(await service.pull(), 1);
@@ -158,5 +161,134 @@ void main() {
     final updated = await db.select(db.transactionSplits).getSingle();
     expect(updated.splitId, splitId);
     expect(updated.amount, '80');
+  });
+
+  test('分摊 id 非法但 revision 已过期的历史事件不阻塞拉取，游标继续推进', () async {
+    await pull(
+      transactionPayload(
+        revision: 2,
+        editedAt: secondEditedAt,
+        note: '权威版本',
+        splits: [
+          {'id': splitId, 'member_id': memberId, 'amount': '100'},
+        ],
+      ),
+      cursor: 1,
+      envelopeTime: secondEditedAt,
+    );
+
+    // 服务端补发旧 revision：即使分摊 id 非法，也应按 revision 直接跳过。
+    await pull(
+      transactionPayload(
+        revision: 1,
+        editedAt: firstEditedAt,
+        note: '过期坏载荷',
+        splits: [
+          {'id': 'not-a-uuid', 'member_id': memberId, 'amount': '100'},
+        ],
+      ),
+      cursor: 2,
+      envelopeTime: firstEditedAt,
+    );
+
+    final transaction = await db.select(db.transactions).getSingle();
+    expect(transaction.note, '权威版本');
+    expect(transaction.serverRevision, 2);
+    final split = await db.select(db.transactionSplits).getSingle();
+    expect(split.splitId, splitId);
+    expect(split.amount, '100');
+    final state = await db.select(db.syncState).getSingle();
+    expect(state.serverCursor, '2');
+  });
+
+  test('分摊 id 非法但已包含在 pending 基线内的事件跳过，不产生冲突', () async {
+    await pull(
+      transactionPayload(
+        revision: 2,
+        editedAt: secondEditedAt,
+        note: '权威版本',
+        splits: [
+          {'id': splitId, 'member_id': memberId, 'amount': '100'},
+        ],
+      ),
+      cursor: 1,
+      envelopeTime: secondEditedAt,
+    );
+    // 本地编辑待推送且基线为 2：revision=2 的远端事件已包含在该基线内。
+    await db
+        .into(db.syncChanges)
+        .insert(
+          SyncChangesCompanion.insert(
+            entityType: 'transaction',
+            entityId: transactionId,
+            ledgerId: d.Value(ledgerId),
+            accountId: const d.Value('account'),
+            action: 'upsert',
+            payload: '{}',
+            updatedAt: secondEditedAt,
+            mutationId: 'local-m1',
+            baseRevision: const d.Value(2),
+          ),
+        );
+
+    await pull(
+      transactionPayload(
+        revision: 2,
+        editedAt: secondEditedAt,
+        note: '过期坏载荷',
+        splits: [
+          {'id': 'not-a-uuid', 'member_id': memberId, 'amount': '100'},
+        ],
+      ),
+      cursor: 2,
+      envelopeTime: secondEditedAt,
+    );
+
+    expect(await db.select(db.syncConflicts).get(), isEmpty);
+    final transaction = await db.select(db.transactions).getSingle();
+    expect(transaction.note, '权威版本');
+    final split = await db.select(db.transactionSplits).getSingle();
+    expect(split.splitId, splitId);
+    final state = await db.select(db.syncState).getSingle();
+    expect(state.serverCursor, '2');
+  });
+
+  test('分摊 id 非法且确实要应用的事件仍明确失败，不写入且不推进游标', () async {
+    when(() => api.getSyncPull(since: any(named: 'since'))).thenAnswer(
+      (_) async => Response(
+        requestOptions: RequestOptions(path: '/api/v1/sync/pull'),
+        statusCode: 200,
+        data: pageFor(
+          transactionPayload(
+            revision: 1,
+            editedAt: firstEditedAt,
+            note: '坏载荷',
+            splits: [
+              {'id': 'not-a-uuid', 'member_id': memberId, 'amount': '100'},
+            ],
+          ),
+          cursor: 1,
+          envelopeTime: firstEditedAt,
+        ),
+      ),
+    );
+
+    await expectLater(
+      service.pull(),
+      throwsA(
+        isA<FormatException>().having(
+          (error) => error.message,
+          'message',
+          contains('交易分摊 splits[0].id'),
+        ),
+      ),
+    );
+
+    expect(await db.select(db.transactions).get(), isEmpty);
+    expect(await db.select(db.transactionSplits).get(), isEmpty);
+    expect(await db.select(db.syncState).getSingleOrNull(), isNull);
+    final failure = await db.select(db.syncPullErrors).getSingle();
+    expect(failure.changeId, '1');
+    expect(failure.errorClass, 'FormatException');
   });
 }

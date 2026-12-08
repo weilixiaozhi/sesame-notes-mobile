@@ -476,34 +476,11 @@ class AccountingProjection {
     Map<String, dynamic> p,
   ) async {
     // 契约交易事件载荷恒携带权威 revision；缺失或非法即拒绝，不做兼容猜测。
-    if (action == 'upsert') requireExpenseType(p['tx_type']);
     final rawRevision = p['revision'];
     if (rawRevision is! int || rawRevision < 1) {
       throw const FormatException('交易同步事件 revision 必须是正整数');
     }
     final remoteRevision = rawRevision;
-    // 自由形态事件载荷必须先通过交易模型解析，才能参与合并或进入冲突记录。
-    // 生成模型会给集合创建空 builder，因此此处显式区分缺失集合与合法空集合。
-    final Transaction? transaction;
-    if (action == 'upsert') {
-      if (p['splits'] is! List) {
-        throw const FormatException('交易同步事件缺少 splits 集合');
-      }
-      transaction = _runtime.deser<Transaction>(
-        jsonEncode(p),
-        Transaction.serializer,
-      );
-      if (transaction.id != id) {
-        throw const FormatException('交易同步载荷与事件身份不一致');
-      }
-      validateSplitMembers(transaction);
-    } else {
-      transaction = null;
-    }
-    // 稳定分摊标识直接来自解析后的交易模型，不重复读取原始载荷。
-    final splitIdsByMember = transaction == null
-        ? const <String, String>{}
-        : _splitIdsByMemberOf(transaction);
     final accountId = _runtime.currentAccountIdForCloudOperation('读取交易变更链');
     // 存在 pending 本地修改的实体遇到更高 remote revision，
     // 不得直接覆盖本地（本地编辑会丢），必须进入 conflict 供 UI 决策。
@@ -554,7 +531,24 @@ class AccountingProjection {
       );
       return;
     }
-    await upsertTransaction(transaction!, splitIdsByMember: splitIdsByMember);
+    // 只有确定应用的 upsert 事件才解析并严格校验载荷；
+    // 按 revision 或 pending 跳过的历史事件不得因载荷非法阻塞整页拉取。
+    requireExpenseType(p['tx_type']);
+    // 生成模型会给集合创建空 builder，因此此处显式区分缺失集合与合法空集合。
+    if (p['splits'] is! List) {
+      throw const FormatException('交易同步事件缺少 splits 集合');
+    }
+    final transaction = _runtime.deser<Transaction>(
+      jsonEncode(p),
+      Transaction.serializer,
+    );
+    if (transaction.id != id) {
+      throw const FormatException('交易同步载荷与事件身份不一致');
+    }
+    validateSplitMembers(transaction);
+    // 稳定分摊标识直接来自解析后的交易模型，不重复读取原始载荷。
+    final splitIdsByMember = _splitIdsByMemberOf(transaction);
+    await upsertTransaction(transaction, splitIdsByMember: splitIdsByMember);
   }
 
   /// 执行applyCategory对应的同步步骤，沿用所属域的身份与事务规则。

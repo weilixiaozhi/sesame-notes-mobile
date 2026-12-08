@@ -1,4 +1,5 @@
 import '../helpers/sync_response.dart';
+import 'dart:convert';
 import 'package:built_collection/built_collection.dart';
 import 'package:built_value/json_object.dart';
 import 'package:drift/drift.dart' as d;
@@ -103,6 +104,7 @@ void main() {
             'frequency': 'monthly',
             'created_at': now.toIso8601String(),
             'updated_at': now.toIso8601String(),
+            'revision': 1,
           },
         );
         when(() => api.getSyncPull(since: any(named: 'since'))).thenAnswer(
@@ -208,7 +210,7 @@ void main() {
     );
   }
 
-  test('非法交易类型在本地有待推送修改时仍拒绝，不生成冲突', () async {
+  test('非法交易载荷在本地有待推送修改时按冲突原样保留，不阻塞拉取', () async {
     final now = DateTime.utc(2026, 9, 6);
     await db
         .into(db.ledgers)
@@ -261,12 +263,21 @@ void main() {
         ),
       ),
     );
-    await expectLater(
-      buildService(accountIdGetter: () => 'user-a').pull(),
-      throwsA(isA<FormatException>()),
+
+    // 冲突分支不解析交易模型：原始载荷照常保存，非法类型不阻塞整页。
+    expect(await buildService(accountIdGetter: () => 'user-a').pull(), 1);
+    final conflict = await db.select(db.syncConflicts).getSingle();
+    expect(conflict.entityId, 'pending-tx');
+    expect(conflict.status, 'OPEN');
+    expect(conflict.baseRevision, 0);
+    expect(conflict.remoteRevision, 2);
+    expect(
+      (jsonDecode(conflict.remotePayload) as Map<String, dynamic>)['tx_type'],
+      'income',
     );
-    expect(await db.select(db.syncConflicts).get(), isEmpty);
     expect(await db.select(db.syncChanges).get(), hasLength(1));
+    final state = await db.select(db.syncState).getSingle();
+    expect(state.serverCursor, '1');
   });
 
   /// 默认逐条确认真实请求，缺项用例可显式返回空回执集合。
