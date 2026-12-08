@@ -21,6 +21,7 @@ class SyncRuntime {
     required this.deviceId,
     required this.currentAccountIdGetter,
     required this.sessionGenerationGetter,
+    required this.supportsStableIds,
     required int? generation,
     this.apiOverride,
   }) : _sessionGeneration = generation;
@@ -30,6 +31,10 @@ class SyncRuntime {
   final SyncApi? apiOverride;
   final String? Function() currentAccountIdGetter;
   final int Function()? sessionGenerationGetter;
+
+  /// 服务端是否采纳稳定标识；推送正文构造点据此决定是否携带分摊与字段 id。
+  final bool Function() supportsStableIds;
+
   final int? _sessionGeneration;
 
   /// 各域冻结校验与重试读取共享当前客户端的协议转换能力。

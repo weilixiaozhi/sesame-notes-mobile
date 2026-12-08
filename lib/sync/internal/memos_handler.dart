@@ -503,7 +503,7 @@ class MemoSyncHandler {
           'base_revision': row.baseRevision ?? 0,
           'action': row.action,
           'updated_at': wireTimestamp(row.updatedAt),
-          'payload': jsonDecode(row.payload),
+          'payload': _pushPayload(row.payload),
         });
         if (utf8.encode(wire).length > 768 * 1024) {
           await (_runtime.db.update(
@@ -523,6 +523,23 @@ class MemoSyncHandler {
       )..where((c) => c.id.equals(row.id))).getSingle();
     });
     return result;
+  }
+
+  /// 按服务端能力构造推送正文：未采纳稳定标识级别时省略账号字段 id。
+  ///
+  /// 本地正文始终保留字段 id；只有发往旧服务端的请求正文按级别投影，
+  /// 旧 schema 不接受该额外属性，字段身份由服务端按名称与位置维持。
+  Map<String, dynamic> _pushPayload(String rawPayload) {
+    final payload = jsonDecode(rawPayload) as Map<String, dynamic>;
+    if (_runtime.supportsStableIds()) return payload;
+    final body = payload['body'];
+    if (body is! Map<String, dynamic>) return payload;
+    final fields = body['fields'];
+    if (fields is! List) return payload;
+    for (final field in fields) {
+      if (field is Map<String, dynamic>) field.remove('id');
+    }
+    return payload;
   }
 
   /// 执行applyMemoPushOutcome对应的同步步骤，沿用所属域的身份与事务规则。

@@ -208,9 +208,11 @@ class AccountingPayloadCodec {
     SyncChange ch,
     String? syncId,
   ) {
-    // 推送出口对齐服务端契约：amount/native_amount 必须为规范化 decimal
-    //（尾零剥离，如 "857.00" → "857"）。
-    final payload = normalizeTransactionAmounts(ch.payload);
+    // 推送出口对齐服务端契约：金额规范化，并按服务端能力决定是否携带分摊稳定标识。
+    final payload = normalizeTransactionPayload(
+      ch.payload,
+      stableSplits: _runtime.supportsStableIds(),
+    );
     final updatedAt = _lwwUpdatedAt(ch);
     if (ch.action == 'delete') {
       return PostSyncPushRequestChangesInner(
@@ -296,11 +298,15 @@ class AccountingPayloadCodec {
     );
   }
 
-  /// 把交易 payload 的金额字段规范化为契约格式（尾零剥离，如 "857.00" → "857"）。
+  /// 把交易 payload 规范化为推送契约：金额尾零剥离，并按服务端能力决定分摊 id。
   ///
-  /// 服务端金额契约要求规范化 decimal；推送出口统一归一
-  /// （尾零剥离，如 "857.00" → "857"），避免整批因单条金额格式被 400 拒绝。
-  String normalizeTransactionAmounts(String rawPayload) {
+  /// 服务端金额契约要求规范化 decimal；服务端未采纳稳定标识级别（旧服务端或
+  /// 中间层剥离回显）时省略 splits[].id，旧 schema 不接受该额外属性，
+  /// 分摊身份由服务端按成员与金额分配。
+  String normalizeTransactionPayload(
+    String rawPayload, {
+    required bool stableSplits,
+  }) {
     Map<String, dynamic> data;
     try {
       data = jsonDecode(rawPayload) as Map<String, dynamic>;
@@ -324,6 +330,8 @@ class AccountingPayloadCodec {
             final parsed = Decimal.tryParse(amount);
             if (parsed != null) split['amount'] = normalizeDecimal(parsed);
           }
+          // 稳定标识是唯一按能力门控的分摊字段，其余字段保持契约原样。
+          if (!stableSplits) split.remove('id');
         }
       }
     }

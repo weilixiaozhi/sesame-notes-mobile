@@ -42,6 +42,7 @@ class ApiConfig {
 final apiClientProvider = Provider<SesameApiClient>((ref) {
   final config = ref.watch(apiConfigProvider);
   final requestDeadline = ref.watch(apiRequestDeadlineProvider);
+  final serverCapabilities = ref.watch(serverCapabilitiesProvider);
   var active = true;
   final dio = Dio(
     BaseOptions(
@@ -62,6 +63,8 @@ final apiClientProvider = Provider<SesameApiClient>((ref) {
       logger.error('ApiClient', '网络连接释放失败', error, stackTrace);
     }
   });
+  // 能力回显最先观察所有响应，后续认证重放与错误转换不丢失服务端采纳级别。
+  dio.interceptors.add(ServerCapabilityInterceptor(serverCapabilities));
   dio.interceptors.add(
     InterceptorsWrapper(
       onRequest: (options, handler) {
@@ -133,6 +136,11 @@ final apiClientProvider = Provider<SesameApiClient>((ref) {
 });
 
 final apiConfigProvider = Provider<ApiConfig>((ref) => const ApiConfig());
+
+/// 服务端能力状态：全局响应拦截器按 origin 写入，同步载荷构造点只读取这一份事实。
+final serverCapabilitiesProvider = Provider<ServerCapabilities>(
+  (ref) => ServerCapabilities(),
+);
 
 /// 配置与内存会话在网络装配处合成为所有云功能共用的能力事实。
 final cloudCapabilityProvider = Provider<CloudCapability>((ref) {

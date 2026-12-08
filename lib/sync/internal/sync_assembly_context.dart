@@ -22,6 +22,9 @@ import 'transfers_handler.dart';
 import 'conflicts_handler.dart';
 import 'operations_handler.dart';
 
+/// 未注入服务端能力查询时按旧服务端处理：上报载荷不携带稳定标识。
+bool _unsupportedStableIds() => false;
+
 /// 同步装配的共享依赖及窄协作端口，不引用具体装配实现。
 abstract class SyncAssemblyContext {
   final SesameApiClient client;
@@ -50,6 +53,11 @@ abstract class SyncAssemblyContext {
   /// 读取当前登录账号 id；未登录返回 null，云同步操作一律失败关闭。
   final String? Function() currentAccountIdGetter;
 
+  /// 查询服务端是否采纳稳定标识；未注入时按旧服务端处理。
+  ///
+  /// 推送正文构造点只读取这一判定：能力未知或为 0 时省略分摊与账号字段的稳定标识。
+  final bool Function() supportsStableIds;
+
   /// 会话代次把同账号退出后重新登录与原会话区分开，防止迟到响应落库。
   final int Function()? sessionGenerationGetter;
 
@@ -72,7 +80,9 @@ abstract class SyncAssemblyContext {
     required this.currentAccountIdGetter,
     this.sessionGenerationGetter,
     this.downloadStore,
-  }) : capturedGeneration = sessionGenerationGetter?.call();
+    bool Function()? supportsStableIds,
+  }) : capturedGeneration = sessionGenerationGetter?.call(),
+       supportsStableIds = supportsStableIds ?? _unsupportedStableIds;
 
   /// 所有处理器共享同一数据库、协议客户端和创建时的账号守卫。
   late final SyncRuntime runtime = SyncRuntime(
@@ -82,6 +92,7 @@ abstract class SyncAssemblyContext {
     apiOverride: apiOverride,
     currentAccountIdGetter: currentAccountIdGetter,
     sessionGenerationGetter: sessionGenerationGetter,
+    supportsStableIds: supportsStableIds,
     generation: capturedGeneration,
   );
 

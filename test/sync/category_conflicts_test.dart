@@ -136,6 +136,7 @@ void main() {
       deviceId: 'device',
       currentAccountIdGetter: () => account,
       sessionGenerationGetter: () => generation,
+      supportsStableIds: () => false,
       generation: 1,
     );
     resolve = (id, body) async => receipt();

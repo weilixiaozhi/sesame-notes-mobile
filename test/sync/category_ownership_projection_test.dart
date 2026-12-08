@@ -50,6 +50,7 @@ void main() {
         deviceId: 'ownership-device',
         currentAccountIdGetter: () => _viewer,
         sessionGenerationGetter: null,
+        supportsStableIds: () => false,
         generation: null,
       ),
       AccountingProjectionPorts(

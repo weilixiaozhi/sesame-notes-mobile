@@ -43,6 +43,7 @@ class SyncService extends SyncAssemblyContext
     required super.currentAccountIdGetter,
     super.sessionGenerationGetter,
     super.downloadStore,
+    super.supportsStableIds,
   });
 
   /// 通过所属域执行transferToLocal，保持统一的同步入口。

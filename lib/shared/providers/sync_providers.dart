@@ -112,6 +112,7 @@ final syncServiceProvider = Provider<SyncService>((ref) {
   ref.watch(cloudOperationGenerationProvider);
   final client = ref.watch(apiClientProvider);
   final db = ref.watch(databaseProvider);
+  final serverCapabilities = ref.watch(serverCapabilitiesProvider);
   // 令牌刷新沿用在途服务；只有账号或设备变化才重新装配，避免旧服务持有失效 Ref。
   final account = ref.watch(
     authSessionProvider.select(
@@ -134,6 +135,12 @@ final syncServiceProvider = Provider<SyncService>((ref) {
         : null,
     sessionGenerationGetter: () =>
         ref.mounted ? ref.read(cloudOperationGenerationProvider) : -1,
+    // 稳定标识只按服务端回显的能力上报，值在每次推送构造载荷时重新读取。
+    supportsStableIds: () =>
+        ref.mounted &&
+        serverCapabilities.stableIdsSupported(
+          ref.read(apiConfigProvider).baseUrl,
+        ),
     downloadStore: ref.watch(cloudLedgerDownloadStoreProvider),
   );
 });
