@@ -3,6 +3,7 @@ import 'package:flutter_quill/flutter_quill.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sesame_notes/features/memos/presentation/memo_insert_sheet.dart';
 import 'package:sesame_notes/l10n/app_localizations.dart';
+import 'package:sesame_notes/shared/widgets/app_sheet.dart';
 import 'package:sesame_notes/theme/app_theme.dart';
 
 /// 从页面按钮打开真实弹层，验证标题、网格与写入结果。
@@ -92,5 +93,13 @@ void main() {
 
     expect(find.text('待办事项'), findsNothing);
     expect(_lineAttributes(controller), isNull);
+  });
+
+  testWidgets('添加弹层高度固定为屏高的 42%', (tester) async {
+    await _pumpSheet(tester, _controller());
+
+    // 578x1280 下弹层高约 537.6，只有两个能力也不收缩到内容高度。
+    expect(tester.getSize(find.byType(AppSheet)).height, closeTo(537.6, 1));
+    expect(tester.takeException(), isNull);
   });
 }

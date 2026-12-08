@@ -28,6 +28,17 @@ void main() {
     expect(edited, isTrue);
   });
 
+  testWidgets('只读底栏胶囊按内容收缩不铺满整行', (tester) async {
+    await _pumpBar(tester, MemoReadOnlyBottomBar(onEdit: () {}));
+
+    final capsule = tester.getSize(
+      find.ancestor(of: find.text('编辑'), matching: find.byType(InkWell)).first,
+    );
+    // 800 宽的测试画布下，单入口胶囊应远小于半屏宽。
+    expect(capsule.width, lessThan(400));
+    expect(capsule.height, 48);
+  });
+
   testWidgets('编辑底栏包含格式、插入图片与添加三个入口', (tester) async {
     final taps = <String>[];
     await _pumpBar(

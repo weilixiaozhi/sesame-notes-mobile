@@ -55,38 +55,43 @@ class MemoInsertSheet extends StatelessWidget {
         title: l.commonAdd,
         onClose: () => Navigator.of(context).pop(),
       ),
+      // 弹层高度固定为截图比例，不随能力数量收缩。
+      fillHeight: true,
       child: SingleChildScrollView(
         child: Padding(
           padding: const EdgeInsets.only(top: AppDimens.p8),
           child: LayoutBuilder(
             builder: (context, constraints) {
-              // 四列等宽，间距固定；能力较少时只占首行，不拉伸单个格子。
+              // 四列等宽，间距固定；网格占满整行宽度，能力从左往右排列。
               final width =
                   (constraints.maxWidth - (_columns - 1) * AppDimens.p12) /
                   _columns;
-              return Wrap(
-                spacing: AppDimens.p12,
-                runSpacing: AppDimens.p16,
-                children: [
-                  SizedBox(
-                    width: width,
-                    child: _item(
-                      context,
-                      icon: AppIcons.checklist,
-                      label: l.memoInsertChecklist,
-                      onTap: () => _insertChecklist(context),
+              return SizedBox(
+                width: constraints.maxWidth,
+                child: Wrap(
+                  spacing: AppDimens.p12,
+                  runSpacing: AppDimens.p16,
+                  children: [
+                    SizedBox(
+                      width: width,
+                      child: _item(
+                        context,
+                        icon: AppIcons.checklist,
+                        label: l.memoInsertChecklist,
+                        onTap: () => _insertChecklist(context),
+                      ),
                     ),
-                  ),
-                  SizedBox(
-                    width: width,
-                    child: _item(
-                      context,
-                      icon: AppIcons.codeBlock,
-                      label: l.memoCodeBlock,
-                      onTap: () => _insertCodeBlock(context),
+                    SizedBox(
+                      width: width,
+                      child: _item(
+                        context,
+                        icon: AppIcons.codeBlock,
+                        label: l.memoCodeBlock,
+                        onTap: () => _insertCodeBlock(context),
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               );
             },
           ),

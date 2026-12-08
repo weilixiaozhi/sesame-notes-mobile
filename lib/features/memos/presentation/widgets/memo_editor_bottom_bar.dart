@@ -31,7 +31,7 @@ class MemoReadOnlyBottomBar extends StatelessWidget {
               icon: AppIcons.edit,
               label: l.memoEdit,
               onTap: onEdit,
-              padding: const EdgeInsets.symmetric(horizontal: AppDimens.p20),
+              padding: const EdgeInsets.symmetric(horizontal: AppDimens.p16),
             ),
           ),
         ),
@@ -174,6 +174,8 @@ class _MemoCapsuleEntry extends StatelessWidget {
         child: Padding(
           padding: padding,
           child: Row(
+            // 只读单入口按内容收缩胶囊宽度；编辑态由外层 Expanded 提供等分宽度。
+            mainAxisSize: MainAxisSize.min,
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Icon(icon, size: AppDimens.icon20, color: color),
