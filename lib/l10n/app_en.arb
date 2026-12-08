@@ -2763,5 +2763,8 @@
     "memoDeleteNote": "Delete note",
     "memoInsertChecklist": "To-do",
     "memoDefaultColor": "Default color",
-    "memoDefaultHighlight": "No highlight"
+    "memoDefaultHighlight": "No highlight",
+    "memoSearchHint": "Note content",
+    "memoSearchPrevious": "Previous match",
+    "memoSearchNext": "Next match"
 }

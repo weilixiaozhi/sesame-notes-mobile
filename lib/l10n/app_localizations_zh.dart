@@ -5677,6 +5677,15 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get memoDefaultHighlight => '无高亮';
+
+  @override
+  String get memoSearchHint => '笔记内容';
+
+  @override
+  String get memoSearchPrevious => '上一条';
+
+  @override
+  String get memoSearchNext => '下一条';
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).
@@ -11350,4 +11359,13 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get memoDefaultHighlight => '無螢光標記';
+
+  @override
+  String get memoSearchHint => '筆記內容';
+
+  @override
+  String get memoSearchPrevious => '上一筆';
+
+  @override
+  String get memoSearchNext => '下一筆';
 }

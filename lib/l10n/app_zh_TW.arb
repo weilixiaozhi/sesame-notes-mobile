@@ -2763,5 +2763,8 @@
     "memoDeleteNote": "刪除備忘錄",
     "memoInsertChecklist": "待辦事項",
     "memoDefaultColor": "預設顏色",
-    "memoDefaultHighlight": "無螢光標記"
+    "memoDefaultHighlight": "無螢光標記",
+    "memoSearchHint": "筆記內容",
+    "memoSearchPrevious": "上一筆",
+    "memoSearchNext": "下一筆"
 }

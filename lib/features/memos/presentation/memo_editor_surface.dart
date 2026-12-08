@@ -20,6 +20,23 @@ class MemoEditorFocusRequest extends ChangeNotifier {
   void request() => notifyListeners();
 }
 
+/// 页面请求正文滚动到指定文本位置，例如查找命中的跳转。
+///
+/// 目标偏移随通知一起传递，重复命中同一位置时同样通知；实际滚动由当前挂载的
+/// 正文实例执行，不依赖跨实例复用的 GlobalKey。
+class MemoEditorRevealRequest extends ChangeNotifier {
+  int? _offset;
+
+  /// 最近一次请求的文本偏移；为 null 时没有待处理的滚动目标。
+  int? get offset => _offset;
+
+  /// 请求把 [offset] 处的正文滚动到可视区域。
+  void reveal(int offset) {
+    _offset = offset;
+    notifyListeners();
+  }
+}
+
 /// 将焦点树的卸载通知交给持有输入连接的编辑器实例。
 class _MemoEditorFocusNode extends FocusNode {
   /// 输入连接与焦点由同一个模式实例持有。
@@ -48,6 +65,7 @@ class MemoEditorSurface extends StatefulWidget {
     required this.onEditError,
     required this.embedBuilders,
     this.focusRequest,
+    this.revealRequest,
   });
 
   final QuillController controller;
@@ -59,6 +77,9 @@ class MemoEditorSurface extends StatefulWidget {
 
   /// 页面通过它请求正文重新聚焦，用于弹层关闭后恢复键盘。
   final MemoEditorFocusRequest? focusRequest;
+
+  /// 页面通过它请求把某段正文滚入视口，用于只读态的查找跳转。
+  final MemoEditorRevealRequest? revealRequest;
 
   /// 正文自定义嵌入（图片）的渲染器；只读与编辑实例共用同一组。
   final Iterable<EmbedBuilder> embedBuilders;
@@ -81,6 +102,7 @@ class _MemoEditorSurfaceState extends State<MemoEditorSurface> {
     super.initState();
     _focus = _MemoEditorFocusNode(_closeInputForDetach);
     widget.focusRequest?.addListener(_requestKeyboard);
+    widget.revealRequest?.addListener(_revealRequested);
     _scroll = ScrollController(
       initialScrollOffset: widget.scrollState.offset,
       keepScrollOffset: false,
@@ -121,6 +143,22 @@ class _MemoEditorSurfaceState extends State<MemoEditorSurface> {
         stackTrace,
       );
       widget.onEditError();
+    }
+  }
+
+  /// 查找跳转时把命中的起始位置滚入视口，只读态不请求键盘。
+  void _revealRequested() {
+    final offset = widget.revealRequest?.offset;
+    if (!mounted || offset == null) return;
+    try {
+      _editorKey.currentState?.bringIntoView(TextPosition(offset: offset));
+    } catch (error, stackTrace) {
+      logger.error(
+        'MemoEditor',
+        '滚动到查找命中失败',
+        safeErrorSummary(error),
+        stackTrace,
+      );
     }
   }
 
@@ -178,6 +216,7 @@ class _MemoEditorSurfaceState extends State<MemoEditorSurface> {
     }
     _scroll.dispose();
     widget.focusRequest?.removeListener(_requestKeyboard);
+    widget.revealRequest?.removeListener(_revealRequested);
     _focus.dispose();
     super.dispose();
   }

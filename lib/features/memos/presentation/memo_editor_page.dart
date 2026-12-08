@@ -51,6 +51,8 @@ import 'memo_entry_actions.dart';
 import 'memo_export_sheet.dart';
 import 'memo_image_embed.dart';
 import 'memo_insert_sheet.dart';
+import 'memo_search_controller.dart';
+import 'memo_search_overlay.dart';
 import 'widgets/memo_detail_header.dart';
 import 'widgets/memo_editor_bottom_bar.dart';
 
@@ -119,6 +121,12 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
 
   /// 弹层关闭后请求正文重新聚焦的通道。
   final _focusRequest = MemoEditorFocusRequest();
+
+  /// 查找跳转时请求正文滚动到命中的通道。
+  final _searchReveal = MemoEditorRevealRequest();
+
+  /// 只读态的正文查找状态；浮层打开期间顶栏与底部胶囊换成查找 UI。
+  late final MemoSearchController _search;
 
   /// 最近一次保存成功的条目快照；新建笔记退出编辑后仍可导出与删除。
   MemoEntry? _savedEntry;
@@ -198,6 +206,10 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
         ),
       ),
     );
+    _search = MemoSearchController(
+      editor: _quill,
+      onReveal: _searchReveal.reveal,
+    )..addListener(_searchChanged);
     _media = ref.read(memoMediaServiceProvider);
     unawaited(_media.prepareEntry(widget.entryId, entry?.bodyJson));
     final repository = ref.read(memoActionsProvider);
@@ -879,6 +891,8 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
     TextPosition Function(Offset) positionForOffset,
   ) {
     if (!_readOnly) return false;
+    // 查找浮层打开时点击正文只用于查看，不切换到编辑态。
+    if (_search.active) return true;
     if (!_identityValid || _busy) return true;
     try {
       final position = positionForOffset(details.globalPosition);
@@ -974,6 +988,9 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
     WidgetsBinding.instance.removeObserver(this);
     _changes?.cancel();
     _focusRequest.dispose();
+    _search.removeListener(_searchChanged);
+    _search.dispose();
+    _searchReveal.dispose();
     _draft.removeListener(_saveChanged);
     _draft.dispose();
     _title.dispose();
@@ -992,6 +1009,8 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
     ref.watch(authIdentityGenerationProvider);
     final valid = _identityValid;
     final editing = valid && !_readOnly;
+    // 查找只在只读态可用；浮层打开期间顶栏与底部胶囊换成查找 UI。
+    final searching = valid && !editing && _search.active;
     final status = _saveFailed ? l.memoSaveFailed : '';
     final saveButton = AppPrimaryButton(
       busy: _busy,
@@ -1025,8 +1044,11 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
       canPop: _leave,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
-        // 编辑态返回只退出编辑，不离开页面；只读态按离开守卫返回列表。
-        if (editing) {
+        // 查找浮层优先消费返回事件：只关闭查找，不离开页面也不进入编辑。
+        if (searching) {
+          _closeSearch();
+        } else if (editing) {
+          // 编辑态返回只退出编辑，不离开页面；只读态按离开守卫返回列表。
           unawaited(_exitEditing(explicit: false));
         } else {
           unawaited(_back());
@@ -1035,23 +1057,30 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
       child: Scaffold(
         body: Column(
           children: [
-            MemoDetailHeader(
-              editing: editing,
-              controller: _quill,
-              onBack: editing
-                  ? () => unawaited(_exitEditing(explicit: false))
-                  : () => unawaited(_back()),
-              onExport: valid && _entry != null && !editing
-                  ? () => unawaited(_export())
-                  : null,
-              onFind: valid && !editing ? () => unawaited(_openFind()) : null,
-              onDelete: valid && _entry != null && !editing
-                  ? () => unawaited(_deleteNote())
-                  : null,
-              onSave: editing && !_busy
-                  ? () => unawaited(_exitEditing(explicit: true))
-                  : null,
-            ),
+            if (searching)
+              MemoSearchHeader(
+                controller: _search.input,
+                onChanged: _search.onInputChanged,
+                onCancel: _closeSearch,
+              )
+            else
+              MemoDetailHeader(
+                editing: editing,
+                controller: _quill,
+                onBack: editing
+                    ? () => unawaited(_exitEditing(explicit: false))
+                    : () => unawaited(_back()),
+                onExport: valid && _entry != null && !editing
+                    ? () => unawaited(_export())
+                    : null,
+                onFind: valid && !editing ? _openFind : null,
+                onDelete: valid && _entry != null && !editing
+                    ? () => unawaited(_deleteNote())
+                    : null,
+                onSave: editing && !_busy
+                    ? () => unawaited(_exitEditing(explicit: true))
+                    : null,
+              ),
             Expanded(
               child: !valid
                   ? AppEmpty(text: l.memoUnavailable)
@@ -1063,6 +1092,7 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
                         scrollState: _editorScrollState,
                         readOnly: _readOnly,
                         focusRequest: _focusRequest,
+                        revealRequest: _searchReveal,
                         contextMenuBuilder: _selectionMenu,
                         onTapUp: _beginEditing,
                         onEditError: _showEditError,
@@ -1073,19 +1103,29 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
                     ),
             ),
             if (valid && editing && _saveFailed) _saveFailedHint(status),
-            if (valid)
-              editing
-                  ? TextFieldTapRegion(
-                      child: MemoEditingBottomBar(
-                        onFormat: () => unawaited(_showFormatPanel()),
-                        onInsertImage: () => unawaited(_insertImage()),
-                        onAdd: () => unawaited(_showAddSheet()),
-                        onPasteImage: _pendingImageValue == null
-                            ? null
-                            : _pastePendingImage,
-                      ),
-                    )
-                  : MemoReadOnlyBottomBar(onEdit: _busy ? null : _startEditing),
+            if (valid && editing)
+              TextFieldTapRegion(
+                child: MemoEditingBottomBar(
+                  onFormat: () => unawaited(_showFormatPanel()),
+                  onInsertImage: () => unawaited(_insertImage()),
+                  onAdd: () => unawaited(_showAddSheet()),
+                  onPasteImage: _pendingImageValue == null
+                      ? null
+                      : _pastePendingImage,
+                ),
+              )
+            else if (searching)
+              TextFieldTapRegion(
+                child: MemoSearchMatchBar(
+                  counter: _search.matches.counter,
+                  onPrevious: _search.matches.hasMatches
+                      ? _search.previous
+                      : null,
+                  onNext: _search.matches.hasMatches ? _search.next : null,
+                ),
+              )
+            else if (valid)
+              MemoReadOnlyBottomBar(onEdit: _busy ? null : _startEditing),
           ],
         ),
       ),
@@ -1248,22 +1288,22 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
     }
   }
 
-  /// 查找暂用编辑器自带的搜索弹窗，只读与编辑态都可打开。
-  Future<void> _openFind() async {
-    final l = AppLocalizations.of(context);
-    try {
-      await _runOverlay(
-        () => showDialog<void>(
-          context: context,
-          builder: (_) => QuillToolbarSearchDialog(controller: _quill),
-        ),
-      );
-    } catch (error, stackTrace) {
-      logger.error('MemoEditor', '打开查找失败', safeErrorSummary(error), stackTrace);
-      if (mounted && _identityValid) {
-        showToast(context, l.commonOperationFailed);
-      }
-    }
+  /// 查找状态变化时刷新页面外壳：顶栏、底部胶囊与命中计数同步更新。
+  void _searchChanged() {
+    if (mounted) setState(() {});
+  }
+
+  /// 省略号菜单的查找入口：只读态打开浮层式查找。
+  void _openFind() {
+    if (_busy || !_identityValid || _search.active) return;
+    _search.start();
+  }
+
+  /// 关闭查找浮层：清除命中与选区并收起键盘，恢复只读顶栏与编辑胶囊。
+  void _closeSearch() {
+    if (!_search.active || !mounted) return;
+    _search.stop();
+    FocusScope.of(context).unfocus();
   }
 
   /// 只读态导出当前这篇，格式选择与生成分享沿用现有导出流程。

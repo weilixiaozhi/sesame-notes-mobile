@@ -5847,4 +5847,13 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get memoDefaultHighlight => 'No highlight';
+
+  @override
+  String get memoSearchHint => 'Note content';
+
+  @override
+  String get memoSearchPrevious => 'Previous match';
+
+  @override
+  String get memoSearchNext => 'Next match';
 }

@@ -2763,5 +2763,8 @@
     "memoDeleteNote": "删除备忘录",
     "memoInsertChecklist": "待办事项",
     "memoDefaultColor": "默认颜色",
-    "memoDefaultHighlight": "无高亮"
+    "memoDefaultHighlight": "无高亮",
+    "memoSearchHint": "笔记内容",
+    "memoSearchPrevious": "上一条",
+    "memoSearchNext": "下一条"
 }

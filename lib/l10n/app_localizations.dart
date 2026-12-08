@@ -10645,6 +10645,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'No highlight'**
   String get memoDefaultHighlight;
+
+  /// No description provided for @memoSearchHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Note content'**
+  String get memoSearchHint;
+
+  /// No description provided for @memoSearchPrevious.
+  ///
+  /// In en, this message translates to:
+  /// **'Previous match'**
+  String get memoSearchPrevious;
+
+  /// No description provided for @memoSearchNext.
+  ///
+  /// In en, this message translates to:
+  /// **'Next match'**
+  String get memoSearchNext;
 }
 
 class _AppLocalizationsDelegate
