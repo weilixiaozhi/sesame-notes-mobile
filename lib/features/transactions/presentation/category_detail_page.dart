@@ -67,7 +67,7 @@ class CategoryDetailPage extends ConsumerStatefulWidget {
 }
 
 class _CategoryDetailPageState extends ConsumerState<CategoryDetailPage> {
-  /// 删除进行中标记:防止详情 sheet 与行内删除入口连点重复执行。
+  /// 删除流程进行中标记：确认弹窗与写库期间阻止重复触发。
   bool _deleting = false;
   late final String _ledgerId;
   // 当前已触发静默补拉的分类交易快照，数据流更新后才重新检查缓存水位。
@@ -391,32 +391,41 @@ class _CategoryDetailPageState extends ConsumerState<CategoryDetailPage> {
     );
   }
 
-  /// 删除交易:写库 → 后台同步 → 刷新账本笔数与全局统计。
-  /// 详情 sheet 与行内删除入口共用同一逻辑。
+  /// 删除交易：统一确认后写库、后台同步并刷新账本笔数与全局统计。
+  ///
+  /// 删除失败由确认弹窗内联提示，页面不再叠加提示；[_deleting] 阻止重复进入。
   Future<void> _deleteTransaction(
     db.TransactionDisplay transaction,
+    db.CategoryDisplay category,
     ProductAnalyticsContext analyticsContext,
   ) async {
     if (_deleting) return;
     _deleting = true;
     final l10n = AppLocalizations.of(context);
-
     try {
-      await ref.read(transactionActionsProvider).delete(transaction.id);
-      if (mounted) {
-        ref
-            .read(productAnalyticsControllerProvider)
-            .trackAction(
-              pageId: 'accounting.transaction',
-              action: ProductAction.accountingTransactionDeleted,
-              context: analyticsContext,
-            );
-      }
-    } catch (e, st) {
-      logger.error('CategoryDetailPage', '删除交易失败 tx=${transaction.id}', e, st);
-      if (mounted) {
-        showToast(context, l10n.categoryDetailDeleteFailed);
-      }
+      await showAppDeleteConfirmation(
+        context,
+        objectLabel: l10n.txDeleteObject,
+        detail: CategoryUtils.getDisplayName(category.name, context),
+        onConfirm: () async {
+          await ref.read(transactionActionsProvider).delete(transaction.id);
+          if (!mounted) return;
+          ref
+              .read(productAnalyticsControllerProvider)
+              .trackAction(
+                pageId: 'accounting.transaction',
+                action: ProductAction.accountingTransactionDeleted,
+                context: analyticsContext,
+              );
+        },
+      );
+    } catch (error, stackTrace) {
+      logger.error(
+        'CategoryDetailPage',
+        '删除交易失败 tx=${transaction.id}',
+        error,
+        stackTrace,
+      );
     } finally {
       _deleting = false;
     }
@@ -520,7 +529,7 @@ class _CategoryDetailPageState extends ConsumerState<CategoryDetailPage> {
                   cat,
                 ),
                 onDelete: (analyticsContext) =>
-                    _deleteTransaction(transaction, analyticsContext),
+                    _deleteTransaction(transaction, cat, analyticsContext),
               );
             },
           );

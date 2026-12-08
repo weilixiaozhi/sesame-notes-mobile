@@ -599,112 +599,28 @@ void main() {
     expect((await repo.getBook(b))!.entryCount, 1);
     expect(await db.select(db.syncChanges).get(), isEmpty);
   });
-  test('账号密码列表搜索：命中字段名称与任意字段取值，普通笔记不参与', () async {
+
+  test('新卡片置顶：后续卡片顺序键整体后移，列表按手动顺序展示', () async {
     await repo.createBook(id: a, name: '账号本', type: 'credentials');
     final target = await repo.target(a);
-    const cards = <String, List<MemoField>>{
-      '44444444-4444-4444-8444-444444444444': [
-        MemoField(label: '邮箱', value: 'someone@example.com'),
-        MemoField(label: '密码', value: 'first'),
-      ],
-      '55555555-5555-4555-8555-555555555555': [
-        MemoField(label: '账号', value: 'demo'),
-        MemoField(label: '密码', value: 'second'),
-      ],
-      '66666666-6666-4666-8666-666666666666': [
-        MemoField(label: '账号', value: 'demo'),
-        MemoField(label: '提示', value: '家里那只猫'),
-      ],
-    };
-    var index = 0;
-    for (final card in cards.entries) {
-      await repo.saveEntry(
-        MemoEntry(
-          id: card.key,
-          memoBookId: a,
-          bookType: 'credentials',
-          title: '卡片$index',
-          createdAt: time,
-          updatedAt: time,
-          bodyJson: encodeMemoFields(card.value),
-        ),
-        target,
-      );
-      index++;
-    }
-    Future<List<String>> find(String keyword) => repo
-        .watchCredentialEntries(bookId: a, search: keyword)
-        .first
-        .then((entries) => entries.map((entry) => entry.id).toList());
-
-    expect(await find('邮箱'), [
-      '44444444-4444-4444-8444-444444444444',
-    ], reason: '字段名称参与搜索');
-    expect(await find('example.com'), [
-      '44444444-4444-4444-8444-444444444444',
-    ], reason: '字段取值参与搜索');
-    expect((await find('demo')).toSet(), {
-      '55555555-5555-4555-8555-555555555555',
-      '66666666-6666-4666-8666-666666666666',
-    }, reason: '第一个字段之外的同名字段取值同样命中');
-    expect(await find('家里那只猫'), [
-      '66666666-6666-4666-8666-666666666666',
-    ], reason: '预览之外的第三个字段仍可搜索');
-    expect(await find('card'), isEmpty, reason: '名称由界面显示，搜索只按字段名称与取值匹配');
-    expect(await find(''), hasLength(3), reason: '空关键词保持全量口径');
-    expect(await find('%'), isEmpty, reason: '通配符按字面匹配，不放大结果集');
-    // 名称只用于显示：卡片名称与字段内容都不含关键词时不得命中。
-    expect(await find('卡片0'), isEmpty, reason: '标题不参与搜索');
-    expect(await find('EXAMPLE'), [
-      '44444444-4444-4444-8444-444444444444',
-    ], reason: '取值匹配大小写不敏感，避免英文内容必须记忆大小写');
-  });
-
-  test('账号密码列表搜索只返回当前账号域的内容', () async {
-    account = 'owner';
-    await repo.createBook(
-      id: a,
-      name: '云本',
-      type: 'credentials',
-      storageMode: 'cloud',
-    );
-    final target = await repo.target(a);
-    await repo.saveEntry(
+    Future<void> addCard(String id, String title) => repo.saveEntry(
       MemoEntry(
-        id: e,
+        id: id,
         memoBookId: a,
         bookType: 'credentials',
-        title: '邮箱',
+        title: title,
         createdAt: time,
         updatedAt: time,
-        bodyJson: encodeMemoFields(const [
-          MemoField(label: '邮箱', value: 'owner@example.com'),
-        ]),
+        bodyJson: encodeMemoFields([MemoField(label: '账号', value: title)]),
       ),
       target,
     );
-    expect(
-      (await repo
-              .watchCredentialEntries(
-                bookId: a,
-                accountId: account,
-                search: '邮箱',
-              )
-              .first)
-          .map((entry) => entry.id),
-      [e],
-      reason: '关键词过滤不能挤掉账号域绑定，参数顺序必须与占位符一致',
-    );
-    expect(
-      await repo
-          .watchCredentialEntries(
-            bookId: a,
-            accountId: 'stranger',
-            search: '邮箱',
-          )
-          .first,
-      isEmpty,
-    );
+    await addCard('44444444-4444-4444-8444-444444444444', '第一张');
+    await addCard('55555555-5555-4555-8555-555555555555', '第二张');
+    await addCard('66666666-6666-4666-8666-666666666666', '第三张');
+    final entries = await repo.watchCredentialEntries(bookId: a).first;
+    expect(entries.map((entry) => entry.title), ['第三张', '第二张', '第一张']);
+    expect(entries.map((entry) => entry.orderKey), [0, 1, 2]);
   });
 
   test('父本过滤、不可变父子身份、同账号重新登录均守住固定目标', () async {

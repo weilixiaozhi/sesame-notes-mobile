@@ -56,6 +56,40 @@ class HomePage extends ConsumerStatefulWidget {
 class _HomePageState extends ConsumerState<HomePage> {
   bool _isPulling = false;
 
+  /// 页面是否处于业务壳可见状态；隐藏时退出批量选择。
+  bool _visible = true;
+
+  /// 首页账单列表的多选状态：长按行进入，底部操作栏承担批量删除。
+  late final AppSelectionController _selection;
+
+  @override
+  void initState() {
+    super.initState();
+    _selection = AppSelectionController()..addListener(_onSelectionChanged);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final visible = TickerMode.valuesOf(context).enabled;
+    if (visible == _visible) return;
+    _visible = visible;
+    if (!visible) _selection.exit();
+  }
+
+  @override
+  void dispose() {
+    _selection
+      ..removeListener(_onSelectionChanged)
+      ..dispose();
+    super.dispose();
+  }
+
+  /// 选择状态变化驱动页面重建：切换底部批量操作栏并刷新列表行复选框。
+  void _onSelectionChanged() {
+    if (mounted) setState(() {});
+  }
+
   // -----------------------------------------------------------------------
   // 头部交互
   // -----------------------------------------------------------------------
@@ -188,6 +222,13 @@ class _HomePageState extends ConsumerState<HomePage> {
 
   @override
   Widget build(BuildContext context) {
+    // 账本或月份切换后，旧的选中项已不属于当前列表，直接退出选择模式。
+    ref.listen(selectedMonthProvider, (previous, next) {
+      if (previous != next) _selection.exit();
+    });
+    ref.listen(currentLedgerIdProvider, (previous, next) {
+      if (previous != next) _selection.exit();
+    });
     final ledger = ref.watch(currentLedgerDisplayProvider);
     final l10n = AppLocalizations.of(context);
     // 同步异常统一走下拉区域常驻提示：问题仍在则刷新后继续常驻，点击进入同步处理。
@@ -227,6 +268,13 @@ class _HomePageState extends ConsumerState<HomePage> {
           ),
         ],
       ),
+      // 选择模式在页面底部显示批量操作栏，浏览态不占位。
+      bottomNavigationBar: _selection.active
+          ? AppSelectionActionBar(
+              controller: _selection,
+              onDelete: _confirmDeleteSelected,
+            )
+          : null,
     );
   }
 
@@ -306,6 +354,45 @@ class _HomePageState extends ConsumerState<HomePage> {
     }
   }
 
+  /// 批量删除选中的账单：确认后逐条删除，成功后退出选择并提示删除数量。
+  ///
+  /// 一次批量操作只记录一次删除埋点；删除失败由确认弹窗内联提示。
+  Future<void> _confirmDeleteSelected() async {
+    final ids = _selection.selectedIds.toList(growable: false);
+    if (ids.isEmpty) return;
+    final l10n = AppLocalizations.of(context);
+    final count = ids.length;
+    final analytics = ref.read(productAnalyticsControllerProvider);
+    // 入口固定为当前浏览页，成功后沿同一操作流记录一次删除完成。
+    final completed = analytics.captureCompletion(
+      pageId: productAnalyticsEntryPage(
+        context,
+        ref.read,
+        fallbackPageId: 'accounting',
+      ),
+      context: analytics.beginFlow(),
+    );
+    try {
+      final confirmed = await showAppDeleteConfirmation(
+        context,
+        objectLabel: l10n.txDeleteObject,
+        count: count,
+        onConfirm: () async {
+          final actions = ref.read(transactionActionsProvider);
+          for (final id in ids) {
+            await actions.delete(id);
+          }
+        },
+      );
+      if (!confirmed || !mounted) return;
+      completed(ProductAction.accountingTransactionDeleted);
+      _selection.exit();
+      showToast(context, l10n.commonDeletedCount(count));
+    } catch (error, stackTrace) {
+      logger.error('HomePage', '批量删除账单失败', error, stackTrace);
+    }
+  }
+
   /// 当前月份只保留一个交易列表，顶部汇总随内容一起滚动。
   Widget _buildMonthContent() {
     final txActions = ref.read(transactionActionsProvider);
@@ -319,6 +406,7 @@ class _HomePageState extends ConsumerState<HomePage> {
         ledgerId: ledgerId,
         month: month,
         monthStartDay: monthStartDay,
+        selection: _selection,
         getStream: () =>
             txActions.watchByMonth(ledgerId: ledgerId, month: month),
         onEdit: (tx, cat, analyticsContext) => _runTransactionAction(() async {
@@ -342,7 +430,7 @@ class _HomePageState extends ConsumerState<HomePage> {
               final parentContext =
                   analyticsContext ??
                   ref.read(productAnalyticsControllerProvider).beginFlow();
-              // 删除确认:标题 + 含「分类名」的描述(恒定分类值,不用备注)
+              // 单条删除以交易所属分类名作为识别信息，恒定使用分类值而非备注。
               final l10n = AppLocalizations.of(context);
               String categoryName = l10n.categoryEmpty;
               if (tx.categoryId != null) {
@@ -359,27 +447,27 @@ class _HomePageState extends ConsumerState<HomePage> {
                 }
               }
               if (!mounted) return;
-              final ok = await AppDialog.confirm(
+              final deleted = await showAppDeleteConfirmation(
                 context,
-                title: l10n.homeDeleteDetailTitle,
-                message: l10n.homeDeleteDetailMessage(categoryName),
+                objectLabel: l10n.txDeleteObject,
+                detail: categoryName,
+                onConfirm: () async {
+                  final completedContext = ref
+                      .read(productAnalyticsControllerProvider)
+                      .captureContext(parent: parentContext);
+                  await ref.read(transactionActionsProvider).delete(tx.id);
+                  if (!mounted) return;
+                  ref
+                      .read(productAnalyticsControllerProvider)
+                      .trackAction(
+                        pageId: sourcePage,
+                        action: ProductAction.accountingTransactionDeleted,
+                        context: completedContext,
+                      );
+                },
               );
-              if (ok != true) return;
-              final completedContext = ref
-                  .read(productAnalyticsControllerProvider)
-                  .captureContext(parent: parentContext);
-              await ref.read(transactionActionsProvider).delete(tx.id);
-              if (!mounted) return;
-              ref
-                  .read(productAnalyticsControllerProvider)
-                  .trackAction(
-                    pageId: sourcePage,
-                    action: ProductAction.accountingTransactionDeleted,
-                    context: completedContext,
-                  );
-              if (mounted) {
-                showToast(context, l10n.ledgersDeleted);
-              }
+              if (!deleted || !mounted) return;
+              showToast(context, l10n.ledgersDeleted);
             }),
         onCategoryTap: (cat) => _runTransactionAction(() async {
           // 点击分类图标跳到分类详情。
@@ -478,6 +566,9 @@ class _MonthPage extends ConsumerStatefulWidget {
   final Widget header;
   final DateTime month;
   final int monthStartDay;
+
+  /// 页面持有的多选状态，列表复选框与底部批量操作栏共用。
+  final AppSelectionController selection;
   final Stream<List<({TransactionDisplay t, CategoryDisplay? category})>>
   Function()
   getStream;
@@ -500,6 +591,7 @@ class _MonthPage extends ConsumerStatefulWidget {
     required this.ledgerId,
     required this.month,
     required this.monthStartDay,
+    required this.selection,
     required this.getStream,
     required this.onEdit,
     required this.onDelete,
@@ -653,6 +745,7 @@ class _MonthPageState extends ConsumerState<_MonthPage> {
           billPresentation: true,
           transactions: all,
           controller: _listCtrl,
+          selection: widget.selection,
           emptyWidget: AppEmpty(
             text: AppLocalizations.of(context).homeNoRecords,
           ),
@@ -694,7 +787,6 @@ class _MonthPageState extends ConsumerState<_MonthPage> {
               }
             }
           },
-          onDelete: widget.onDelete,
           onCategoryTap: widget.onCategoryTap,
         );
       },

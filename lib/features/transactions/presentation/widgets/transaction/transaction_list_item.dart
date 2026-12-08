@@ -5,6 +5,7 @@ import 'package:sesame_notes/data/models.dart' as db;
 import 'package:sesame_notes/theme/colors.dart';
 import 'package:sesame_notes/theme/dimens.dart';
 import 'package:sesame_notes/theme/typography.dart';
+import 'package:sesame_notes/shared/widgets/app_selection.dart';
 import 'package:sesame_notes/shared/widgets/category_icon.dart';
 import 'package:sesame_notes/utils/currency/currencies.dart';
 import 'package:sesame_notes/shared/providers/ledger_selection_providers.dart';
@@ -117,8 +118,9 @@ class TransactionListItem extends ConsumerWidget {
     return DetailListItem(
       horizontalPadding: horizontalPadding,
       onTap: isSelectionMode ? onSelectionChanged : onTap,
+      // 选择模式用紧凑复选框替换分类图标，点击热区由整行承担，行高保持不变。
       leading: isSelectionMode
-          ? Checkbox(
+          ? AppSelectableCheckbox(
               value: isSelected,
               onChanged: (_) => onSelectionChanged?.call(),
             )

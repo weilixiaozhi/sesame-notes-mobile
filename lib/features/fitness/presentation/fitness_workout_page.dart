@@ -313,11 +313,14 @@ class _FitnessWorkoutPageState extends ConsumerState<FitnessWorkoutPage> {
       final analyticsContext = await _workoutAnalyticsContext();
       if (!await _flush() || !mounted) return;
       final lifecycle = ref.read(dataLifecycleProvider);
+      final l = AppLocalizations.of(context);
       final deleted = await fitnessDelete(
         context,
         () => lifecycle.deleteTarget(
           SyncTarget('fitness_workout', widget.workoutId),
         ),
+        objectLabel: l.fitnessWorkoutDeleteObject,
+        impact: l.fitnessWorkoutDeleteImpact,
       );
       if (!deleted || !mounted) return;
       await _storeAnalyticsFlow(analyticsContext, remove: true);

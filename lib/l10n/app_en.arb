@@ -95,6 +95,62 @@
   "commonAdd": "Add",
   "commonOk": "OK",
   "commonDone": "Done",
+  "commonSelectedCount": "Selected {count}",
+  "@commonSelectedCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "commonSelectAll": "Select all",
+  "commonDeselectAll": "Deselect all",
+  "commonExitSelection": "Exit selection",
+  "commonDeleteSelectedCount": "Delete ({count})",
+  "@commonDeleteSelectedCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "commonDeletedCount": "{count, plural, =1{Deleted 1 item} other{Deleted {count} items}}",
+  "@commonDeletedCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "commonDeleteTitleSingle": "Delete this {object}?",
+  "@commonDeleteTitleSingle": {
+    "placeholders": {
+      "object": {
+        "type": "String"
+      }
+    }
+  },
+  "commonDeleteTitleBatch": "Delete selected {object} ({count})?",
+  "@commonDeleteTitleBatch": {
+    "placeholders": {
+      "object": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "commonDeleteDetail": "\"{detail}\" will be deleted.",
+  "@commonDeleteDetail": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "commonDeleteIrreversible": "This action cannot be undone.",
+  "commonDeleteFailed": "Delete failed. Please try again.",
   "homeSelectBillMonth": "Select month",
   "homePickerHint": "Swipe up or down to pick",
   "homeBackToCurrentMonth": "Back to current month",
@@ -110,8 +166,7 @@
   "homeDetailEditHistory": "Edit history",
   "homeDetailEditButton": "Edit",
   "homeDetailNoHistory": "No edit history",
-  "homeDeleteDetailTitle": "Delete this entry?",
-  "homeDeleteDetailMessage": "This will delete the \"{name}\" record. This action cannot be undone.",
+  "txDeleteObject": "entry",
   "commonEmpty": "Nothing here yet",
   "commonError": "Error",
   "commonFailed": "Failed",
@@ -451,7 +506,6 @@
   "categoryDetailSortAmountAsc": "Amount ↑",
   "categoryDetailNoTransactions": "No transactions",
   "categoryDetailNoTransactionsSubtext": "No transactions in this category yet",
-  "categoryDetailDeleteFailed": "Delete failed",
   "categoryMigrationTransactionLabel": "{count} records",
   "@categoryMigrationTransactionLabel": {
     "placeholders": {
@@ -1318,6 +1372,7 @@
   "dayBookEdit": "Edit anniversary book",
   "dayBookEmpty": "No anniversary books yet",
   "dayEventsEmpty": "No anniversaries yet",
+  "dayEventDeleteObject": "anniversary",
   "dayNoNext": "No next date within the supported range",
   "dayBirthday": "Birthday",
   "dayAnniversary": "Anniversary",
@@ -1389,14 +1444,6 @@
     "placeholders": {
       "count": {
         "type": "int"
-      }
-    }
-  },
-  "dayDeleteEvent": "Delete “{name}”?",
-  "@dayDeleteEvent": {
-    "placeholders": {
-      "name": {
-        "type": "String"
       }
     }
   },
@@ -1579,7 +1626,6 @@
   "memoRename": "Rename",
   "memoNoBooks": "Add a book to get started",
   "memoNoEntries": "No entries yet",
-  "memoNoSearchResult": "No matching accounts",
   "memoUntitled": "Untitled note",
   "memoNewNote": "Add note",
   "memoNewCard": "Add account and password",
@@ -1607,8 +1653,8 @@
   "memoUnavailable": "The book or account changed. Reopen it to continue; unsaved input is kept for the original account.",
   "memoDownloadRequired": "Connect to finish downloading this book",
   "memoSaveFailed": "Save failed. Your input is kept; please retry.",
-  "memoDeleteEntry": "Delete this record?",
-  "memoDeleteEntryMessage": "This cannot be undone.",
+  "memoEntryDeleteObject": "note",
+  "credentialDeleteObject": "account entry",
   "memoCopy": "Copy",
   "memoCopied": "Copied",
   "memoExport": "Export",
@@ -1619,10 +1665,8 @@
   "memoExportReady": "File generated",
   "memoLocal": "Local memo books",
   "memoCloud": "Cloud memo books",
-  "memoSearchHint": "Search field name or value",
-  "memoSortManual": "Manual order",
-  "memoSortUpdated": "Recently edited",
   "memoReorder": "Drag to reorder",
+  "memoReorderHint": "Long-press a card to reorder",
   "memoReorderFailed": "Could not save the order. Please try again.",
   "memoOrderChanged": "Cards have changed. Refresh before reordering.",
   "memoOrderCapacity": "Card order numbers have reached their limit. A new card cannot be added. Your draft has been kept.",
@@ -1727,7 +1771,6 @@
   "fitnessUpdateTemplate": "Update template",
   "fitnessUpdateTemplateConfirm": "Update the source template with this workout’s exercises and set configuration? The template name and existing workouts will stay unchanged.",
   "fitnessSaveTemplate": "Save as template",
-  "fitnessDeleteMessage": "Delete this item? Previously generated workouts and history are kept.",
   "fitnessCompletedChange": "This exercise contains completed sets. Replace or remove it?",
   "fitnessInvalidSet": "Enter valid fields before confirming this set.",
   "fitnessIncompleteSet": "This set is incomplete. Confirm it again after editing.",
@@ -1866,7 +1909,13 @@
   "fitnessRestInProgress": "Timer not finished",
   "fitnessPlanSchedule": "Cycle schedule",
   "fitnessDeletePlan": "Delete plan",
-  "fitnessDeletePlanMessage": "Delete only this plan? All generated workouts and rest days, including completed workouts, will be kept.",
+  "fitnessWorkoutDeleteObject": "workout",
+  "fitnessTemplateDeleteObject": "template",
+  "fitnessPlanDeleteObject": "plan",
+  "fitnessCustomExerciseDeleteObject": "custom exercise",
+  "fitnessWorkoutDeleteImpact": "Generated workouts and history will be kept.",
+  "fitnessPlanDeleteImpact": "All generated workouts and rest records will be kept, including completed workouts.",
+  "fitnessCustomExerciseDeleteImpact": "Existing workout records will be kept.",
   "syncCenterTitle": "Sync Management",
   "syncCenterLoadFailed": "Could not load sync status. Try again.",
   "syncCenterActionFailed": "Operation incomplete. Your data is preserved. Try again.",
@@ -2011,7 +2060,6 @@
   "fitnessCustomRequired": "Please complete this required field",
   "fitnessCustomUpload": "Upload image",
   "fitnessCustomImageTooLarge": "Please choose an image smaller than 48 KB",
-  "fitnessCustomDeleteConfirm": "Delete this custom exercise? Existing workout records will be kept.",
   "fitnessCustomLimit": "Custom exercise storage is full. Delete unused exercises or choose icons instead of images.",
   "commonNameInvalid": "Enter a visible name of at most {max} characters",
   "@commonNameInvalid": {

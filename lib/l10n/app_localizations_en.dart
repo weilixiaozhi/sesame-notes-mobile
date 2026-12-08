@@ -208,6 +208,57 @@ class AppLocalizationsEn extends AppLocalizations {
   String get commonDone => 'Done';
 
   @override
+  String commonSelectedCount(int count) {
+    return 'Selected $count';
+  }
+
+  @override
+  String get commonSelectAll => 'Select all';
+
+  @override
+  String get commonDeselectAll => 'Deselect all';
+
+  @override
+  String get commonExitSelection => 'Exit selection';
+
+  @override
+  String commonDeleteSelectedCount(int count) {
+    return 'Delete ($count)';
+  }
+
+  @override
+  String commonDeletedCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Deleted $count items',
+      one: 'Deleted 1 item',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String commonDeleteTitleSingle(String object) {
+    return 'Delete this $object?';
+  }
+
+  @override
+  String commonDeleteTitleBatch(String object, int count) {
+    return 'Delete selected $object ($count)?';
+  }
+
+  @override
+  String commonDeleteDetail(String detail) {
+    return '\"$detail\" will be deleted.';
+  }
+
+  @override
+  String get commonDeleteIrreversible => 'This action cannot be undone.';
+
+  @override
+  String get commonDeleteFailed => 'Delete failed. Please try again.';
+
+  @override
   String get homeSelectBillMonth => 'Select month';
 
   @override
@@ -253,12 +304,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get homeDetailNoHistory => 'No edit history';
 
   @override
-  String get homeDeleteDetailTitle => 'Delete this entry?';
-
-  @override
-  String homeDeleteDetailMessage(Object name) {
-    return 'This will delete the \"$name\" record. This action cannot be undone.';
-  }
+  String get txDeleteObject => 'entry';
 
   @override
   String get commonEmpty => 'Nothing here yet';
@@ -999,9 +1045,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get categoryDetailNoTransactionsSubtext =>
       'No transactions in this category yet';
-
-  @override
-  String get categoryDetailDeleteFailed => 'Delete failed';
 
   @override
   String categoryMigrationTransactionLabel(int count) {
@@ -2824,6 +2867,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get dayEventsEmpty => 'No anniversaries yet';
 
   @override
+  String get dayEventDeleteObject => 'anniversary';
+
+  @override
   String get dayNoNext => 'No next date within the supported range';
 
   @override
@@ -2960,11 +3006,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String dayAgeValue(int count) {
     return 'Age $count';
-  }
-
-  @override
-  String dayDeleteEvent(String name) {
-    return 'Delete “$name”?';
   }
 
   @override
@@ -3197,9 +3238,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get memoNoEntries => 'No entries yet';
 
   @override
-  String get memoNoSearchResult => 'No matching accounts';
-
-  @override
   String get memoUntitled => 'Untitled note';
 
   @override
@@ -3264,10 +3302,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get memoSaveFailed => 'Save failed. Your input is kept; please retry.';
 
   @override
-  String get memoDeleteEntry => 'Delete this record?';
+  String get memoEntryDeleteObject => 'note';
 
   @override
-  String get memoDeleteEntryMessage => 'This cannot be undone.';
+  String get credentialDeleteObject => 'account entry';
 
   @override
   String get memoCopy => 'Copy';
@@ -3301,16 +3339,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get memoCloud => 'Cloud memo books';
 
   @override
-  String get memoSearchHint => 'Search field name or value';
-
-  @override
-  String get memoSortManual => 'Manual order';
-
-  @override
-  String get memoSortUpdated => 'Recently edited';
-
-  @override
   String get memoReorder => 'Drag to reorder';
+
+  @override
+  String get memoReorderHint => 'Long-press a card to reorder';
 
   @override
   String get memoReorderFailed => 'Could not save the order. Please try again.';
@@ -3553,10 +3585,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get fitnessSaveTemplate => 'Save as template';
-
-  @override
-  String get fitnessDeleteMessage =>
-      'Delete this item? Previously generated workouts and history are kept.';
 
   @override
   String get fitnessCompletedChange =>
@@ -3950,8 +3978,28 @@ class AppLocalizationsEn extends AppLocalizations {
   String get fitnessDeletePlan => 'Delete plan';
 
   @override
-  String get fitnessDeletePlanMessage =>
-      'Delete only this plan? All generated workouts and rest days, including completed workouts, will be kept.';
+  String get fitnessWorkoutDeleteObject => 'workout';
+
+  @override
+  String get fitnessTemplateDeleteObject => 'template';
+
+  @override
+  String get fitnessPlanDeleteObject => 'plan';
+
+  @override
+  String get fitnessCustomExerciseDeleteObject => 'custom exercise';
+
+  @override
+  String get fitnessWorkoutDeleteImpact =>
+      'Generated workouts and history will be kept.';
+
+  @override
+  String get fitnessPlanDeleteImpact =>
+      'All generated workouts and rest records will be kept, including completed workouts.';
+
+  @override
+  String get fitnessCustomExerciseDeleteImpact =>
+      'Existing workout records will be kept.';
 
   @override
   String get syncCenterTitle => 'Sync Management';
@@ -4331,10 +4379,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get fitnessCustomImageTooLarge =>
       'Please choose an image smaller than 48 KB';
-
-  @override
-  String get fitnessCustomDeleteConfirm =>
-      'Delete this custom exercise? Existing workout records will be kept.';
 
   @override
   String get fitnessCustomLimit =>

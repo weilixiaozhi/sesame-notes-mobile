@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../../../../data/models/memo.dart';
 import '../../../../l10n/app_localizations.dart';
+import '../../../../shared/widgets/app_selection.dart';
 import '../../../../shared/widgets/detail_list_item.dart';
 import '../../../../shared/widgets/section_card.dart';
 import '../../../../theme/colors.dart';
@@ -17,11 +18,19 @@ class MemoEntryTile extends StatelessWidget {
     required this.entry,
     this.onTap,
     this.onLongPress,
+    this.selectionMode = false,
+    this.selected = false,
+    this.onSelectionChanged,
   });
 
   final MemoEntry entry;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
+
+  /// 选择模式下行首展示复选框，整行点击切换选中。
+  final bool selectionMode;
+  final bool selected;
+  final VoidCallback? onSelectionChanged;
 
   /// 卡片显示名称与前两个字段，普通笔记按标题和日期摘要两行排列。
   @override
@@ -46,56 +55,74 @@ class MemoEntryTile extends StatelessWidget {
                 .map((line) => line.trim())
                 .where((line) => line.isNotEmpty)
                 .join(' ');
+      final content = Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppTextTokens.strongTitle(context),
+          ),
+          const SizedBox(height: AppDimens.p4),
+          // 日期与正文摘要共用次行，空白段落不占预览空间。
+          Row(
+            children: [
+              Text(
+                DateFormat.yMd(l.localeName).format(edited),
+                style: AppTextTokens.dateSecondary(context),
+                maxLines: 1,
+              ),
+              if (preview.isNotEmpty) ...[
+                const SizedBox(width: AppDimens.p8),
+                Expanded(
+                  child: Text(
+                    preview,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTextTokens.body(
+                      context,
+                    ).copyWith(color: AppTokens.textSecondary(context)),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ],
+      );
       return SectionCard(
         margin: const EdgeInsets.only(bottom: AppDimens.p8),
         padding: const EdgeInsets.symmetric(
           horizontal: AppDimens.p16,
           vertical: AppDimens.p12,
         ),
-        onTap: onTap,
-        onLongPress: onLongPress,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: AppTextTokens.strongTitle(context),
-            ),
-            const SizedBox(height: AppDimens.p4),
-            // 日期与正文摘要共用次行，空白段落不占预览空间。
-            Row(
-              children: [
-                Text(
-                  DateFormat.yMd(l.localeName).format(edited),
-                  style: AppTextTokens.dateSecondary(context),
-                  maxLines: 1,
-                ),
-                if (preview.isNotEmpty) ...[
-                  const SizedBox(width: AppDimens.p8),
-                  Expanded(
-                    child: Text(
-                      preview,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTextTokens.body(
-                        context,
-                      ).copyWith(color: AppTokens.textSecondary(context)),
-                    ),
+        selected: selectionMode && selected,
+        onTap: selectionMode ? onSelectionChanged : onTap,
+        onLongPress: selectionMode ? null : onLongPress,
+        child: selectionMode
+            ? Row(
+                children: [
+                  AppSelectableCheckbox(
+                    value: selected,
+                    onChanged: (_) => onSelectionChanged?.call(),
                   ),
+                  const SizedBox(width: AppDimens.p8),
+                  Expanded(child: content),
                 ],
-              ],
-            ),
-          ],
-        ),
+              )
+            : content,
       );
     }
     return DetailListItem(
       compact: true,
       titleStyle: AppTextTokens.title(context),
       minHeight: AppDimens.memoRowMinHeight,
-      leading: entry.isCard
+      leading: selectionMode
+          ? AppSelectableCheckbox(
+              value: selected,
+              onChanged: (_) => onSelectionChanged?.call(),
+            )
+          : entry.isCard
           ? const DetailListIcon(child: Icon(AppIcons.lock))
           : DetailListIcon(
               backgroundColor: AppTokens.purpleBackground(context),
@@ -135,8 +162,8 @@ class MemoEntryTile extends StatelessWidget {
           ),
         ],
       ),
-      onTap: onTap,
-      onLongPress: onLongPress,
+      onTap: selectionMode ? onSelectionChanged : onTap,
+      onLongPress: selectionMode ? null : onLongPress,
     );
   }
 }

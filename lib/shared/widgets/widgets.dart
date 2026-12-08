@@ -5,6 +5,13 @@ export 'app_primary_button.dart';
 export 'app_list_tile.dart';
 export 'app_radio_tile.dart' show AppRadioTile;
 export 'app_sheet.dart' show AppSheet, showAppSheet;
+export 'app_delete_confirm.dart' show showAppDeleteConfirmation;
+export 'app_selection.dart'
+    show
+        AppSelectionActionBar,
+        AppSelectionController,
+        AppSelectableCheckbox,
+        appSelectionModeCount;
 export 'app_dialog.dart' show AppDialog;
 export 'app_route.dart' show appPageRoute;
 export 'day_section_header.dart';

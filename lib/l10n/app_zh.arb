@@ -95,6 +95,17 @@
   "commonAdd": "添加",
   "commonOk": "确定",
   "commonDone": "完成",
+  "commonSelectedCount": "已选 {count} 项",
+  "commonSelectAll": "全选",
+  "commonDeselectAll": "取消全选",
+  "commonExitSelection": "退出选择",
+  "commonDeleteSelectedCount": "删除（{count}）",
+  "commonDeletedCount": "已删除 {count} 项",
+  "commonDeleteTitleSingle": "删除这条{object}？",
+  "commonDeleteTitleBatch": "删除选中的 {count} 条{object}？",
+  "commonDeleteDetail": "将删除「{detail}」。",
+  "commonDeleteIrreversible": "此操作无法撤销。",
+  "commonDeleteFailed": "删除失败，请重试",
   "homeSelectBillMonth": "选择账单月份",
   "homePickerHint": "上下滑动数字以选择时间",
   "homeBackToCurrentMonth": "回到当月",
@@ -110,8 +121,7 @@
   "homeDetailEditHistory": "编辑记录",
   "homeDetailEditButton": "编辑记账",
   "homeDetailNoHistory": "暂无编辑历史",
-  "homeDeleteDetailTitle": "删除这条明细?",
-  "homeDeleteDetailMessage": "将删除\"{name}\"记录,此操作不可撤销。",
+  "txDeleteObject": "账单",
   "commonEmpty": "暂无内容",
   "commonError": "错误",
   "commonFailed": "失败",
@@ -451,7 +461,6 @@
   "categoryDetailSortAmountAsc": "金额↑",
   "categoryDetailNoTransactions": "暂无交易记录",
   "categoryDetailNoTransactionsSubtext": "该分类下暂无交易记录",
-  "categoryDetailDeleteFailed": "删除失败",
   "categoryMigrationTransactionLabel": "{count}笔",
   "@categoryMigrationTransactionLabel": {
     "placeholders": {
@@ -1318,6 +1327,7 @@
   "dayBookEdit": "编辑纪念日本",
   "dayBookEmpty": "暂无纪念日本",
   "dayEventsEmpty": "暂无纪念日",
+  "dayEventDeleteObject": "纪念日",
   "dayNoNext": "支持范围内暂无下一次日期",
   "dayBirthday": "生日",
   "dayAnniversary": "纪念日",
@@ -1389,14 +1399,6 @@
     "placeholders": {
       "count": {
         "type": "int"
-      }
-    }
-  },
-  "dayDeleteEvent": "确定删除「{name}」吗？",
-  "@dayDeleteEvent": {
-    "placeholders": {
-      "name": {
-        "type": "String"
       }
     }
   },
@@ -1579,7 +1581,6 @@
   "memoRename": "重命名",
   "memoNoBooks": "暂无备忘录本，请先添加一本",
   "memoNoEntries": "暂无内容",
-  "memoNoSearchResult": "没有匹配的账号密码",
   "memoUntitled": "未命名笔记",
   "memoNewNote": "添加笔记",
   "memoNewCard": "添加账号密码",
@@ -1607,8 +1608,8 @@
   "memoUnavailable": "本子或账号已变化，请返回重新打开；未保存输入仍按原账号保留",
   "memoDownloadRequired": "内容尚未完整下载，请联网补全",
   "memoSaveFailed": "保存失败，输入已保留，请重试",
-  "memoDeleteEntry": "删除这条记录？",
-  "memoDeleteEntryMessage": "删除后无法恢复。",
+  "memoEntryDeleteObject": "备忘",
+  "credentialDeleteObject": "账号记录",
   "memoCopy": "复制",
   "memoCopied": "已复制",
   "memoExport": "导出",
@@ -1619,10 +1620,8 @@
   "memoExportReady": "文件已生成",
   "memoLocal": "本地备忘录",
   "memoCloud": "云端备忘录",
-  "memoSearchHint": "搜索字段名称或内容",
-  "memoSortManual": "手动顺序",
-  "memoSortUpdated": "最近编辑",
   "memoReorder": "拖动排序",
+  "memoReorderHint": "长按卡片可拖动排序",
   "memoReorderFailed": "顺序保存失败，请重试",
   "memoOrderChanged": "卡片已发生变化，请刷新后再调整",
   "memoOrderCapacity": "卡片顺序编号已达上限，暂时无法新建，当前草稿已保留",
@@ -1720,7 +1719,6 @@
   "fitnessUpdateTemplate": "更新模板",
   "fitnessUpdateTemplateConfirm": "使用本次训练的动作与组配置更新来源模板？模板名称和已有训练记录保持不变。",
   "fitnessSaveTemplate": "另存模板",
-  "fitnessDeleteMessage": "删除此项目？已生成训练与历史会保留。",
   "fitnessCompletedChange": "此动作已有完成组，确认替换或移除？",
   "fitnessInvalidSet": "请填写有效数据后确认此组。",
   "fitnessIncompleteSet": "此组数据不完整，修改后请重新确认完成。",
@@ -1859,7 +1857,13 @@
   "fitnessRestInProgress": "计时尚未结束",
   "fitnessPlanSchedule": "周期安排",
   "fitnessDeletePlan": "删除计划",
-  "fitnessDeletePlanMessage": "仅删除此计划？已经生成的全部训练与休息记录将保留，包含已完成训练。",
+  "fitnessWorkoutDeleteObject": "训练",
+  "fitnessTemplateDeleteObject": "模板",
+  "fitnessPlanDeleteObject": "计划",
+  "fitnessCustomExerciseDeleteObject": "自定义动作",
+  "fitnessWorkoutDeleteImpact": "已生成的训练与历史会保留。",
+  "fitnessPlanDeleteImpact": "已经生成的全部训练与休息记录将保留，包含已完成训练。",
+  "fitnessCustomExerciseDeleteImpact": "已有训练记录会保留。",
   "syncCenterTitle": "同步处理",
   "syncCenterLoadFailed": "无法读取同步状态，请重试",
   "syncCenterActionFailed": "操作未完成，数据已保留，请重试",
@@ -2004,7 +2008,6 @@
   "fitnessCustomRequired": "请填写此必填项",
   "fitnessCustomUpload": "上传图片",
   "fitnessCustomImageTooLarge": "请选择小于 48 KB 的图片",
-  "fitnessCustomDeleteConfirm": "删除这个自定义动作？已有训练记录会保留。",
   "fitnessCustomLimit": "自定义动作容量已满，请删除不用的动作，或将图片换为图标。",
   "commonNameInvalid": "名称需包含可见文字，且不超过 {max} 个字符",
   "@commonNameInvalid": {

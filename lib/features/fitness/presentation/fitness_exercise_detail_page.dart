@@ -89,13 +89,12 @@ class _FitnessExerciseDetailPageState
                       tooltip: l.commonDelete,
                       onPressed: () async {
                         final repository = ref.read(fitnessActionsProvider);
-                        final deleted = await AppDialog.confirmAsync(
+                        final deleted = await showAppDeleteConfirmation(
                           context,
-                          title: l.commonDelete,
-                          message: l.fitnessCustomDeleteConfirm,
+                          objectLabel: l.fitnessCustomExerciseDeleteObject,
+                          impact: l.fitnessCustomExerciseDeleteImpact,
                           onConfirm: () =>
                               repository.deleteCustomExercise(custom.id),
-                          errorMessage: (_) => l.commonOperationFailed,
                         );
                         if (deleted && context.mounted) Navigator.pop(context);
                       },

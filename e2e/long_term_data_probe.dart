@@ -361,14 +361,14 @@ void main() {
                 100,
               );
             });
-            await _measure(sample, 'credential_search_us', () async {
+            await _measure(sample, 'credential_page_us', () async {
               final entries = await memoRepo
-                  .watchCredentialEntries(
-                    bookId: _credentials,
-                    search: 'synthetic_1@',
-                  )
+                  .watchCredentialEntries(bookId: _credentials)
                   .first;
-              expect(entries.length, 1);
+              // 账号卡片按手动顺序读取，置顶新建后顺序键应为连续位置。
+              for (var index = 0; index < entries.length; index++) {
+                expect(entries[index].orderKey, index);
+              }
             });
             await _measure(sample, 'transaction_page_20_us', () async {
               expect(

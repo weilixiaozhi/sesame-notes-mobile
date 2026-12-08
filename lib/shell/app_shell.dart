@@ -545,10 +545,17 @@ class _SesameNotesAppState extends ConsumerState<SesameNotesApp>
           ],
         ),
         // 保持浮动操作挂载，设置页即时隐藏，返回业务页时直接显示。
-        floatingActionButton: Visibility(
-          visible: idx != 3,
-          maintainState: true,
-          child: _buildFloatingActions(mode: mode, idx: idx),
+        // 列表多选期间隐藏浮动新增，避免遮挡页面底部的批量操作栏。
+        floatingActionButton: ValueListenableBuilder<int>(
+          valueListenable: appSelectionModeCount,
+          builder: (context, count, _) {
+            if (count > 0) return const SizedBox.shrink();
+            return Visibility(
+              visible: idx != 3,
+              maintainState: true,
+              child: _buildFloatingActions(mode: mode, idx: idx),
+            );
+          },
         ),
         bottomNavigationBar: Column(
           mainAxisSize: MainAxisSize.min,

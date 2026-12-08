@@ -202,6 +202,51 @@ class AppLocalizationsZh extends AppLocalizations {
   String get commonDone => '完成';
 
   @override
+  String commonSelectedCount(int count) {
+    return '已选 $count 项';
+  }
+
+  @override
+  String get commonSelectAll => '全选';
+
+  @override
+  String get commonDeselectAll => '取消全选';
+
+  @override
+  String get commonExitSelection => '退出选择';
+
+  @override
+  String commonDeleteSelectedCount(int count) {
+    return '删除（$count）';
+  }
+
+  @override
+  String commonDeletedCount(int count) {
+    return '已删除 $count 项';
+  }
+
+  @override
+  String commonDeleteTitleSingle(String object) {
+    return '删除这条$object？';
+  }
+
+  @override
+  String commonDeleteTitleBatch(String object, int count) {
+    return '删除选中的 $count 条$object？';
+  }
+
+  @override
+  String commonDeleteDetail(String detail) {
+    return '将删除「$detail」。';
+  }
+
+  @override
+  String get commonDeleteIrreversible => '此操作无法撤销。';
+
+  @override
+  String get commonDeleteFailed => '删除失败，请重试';
+
+  @override
   String get homeSelectBillMonth => '选择账单月份';
 
   @override
@@ -247,12 +292,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get homeDetailNoHistory => '暂无编辑历史';
 
   @override
-  String get homeDeleteDetailTitle => '删除这条明细?';
-
-  @override
-  String homeDeleteDetailMessage(Object name) {
-    return '将删除\"$name\"记录,此操作不可撤销。';
-  }
+  String get txDeleteObject => '账单';
 
   @override
   String get commonEmpty => '暂无内容';
@@ -977,9 +1017,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get categoryDetailNoTransactionsSubtext => '该分类下暂无交易记录';
-
-  @override
-  String get categoryDetailDeleteFailed => '删除失败';
 
   @override
   String categoryMigrationTransactionLabel(int count) {
@@ -2753,6 +2790,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get dayEventsEmpty => '暂无纪念日';
 
   @override
+  String get dayEventDeleteObject => '纪念日';
+
+  @override
   String get dayNoNext => '支持范围内暂无下一次日期';
 
   @override
@@ -2887,11 +2927,6 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String dayAgeValue(int count) {
     return '$count周岁';
-  }
-
-  @override
-  String dayDeleteEvent(String name) {
-    return '确定删除「$name」吗？';
   }
 
   @override
@@ -3122,9 +3157,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get memoNoEntries => '暂无内容';
 
   @override
-  String get memoNoSearchResult => '没有匹配的账号密码';
-
-  @override
   String get memoUntitled => '未命名笔记';
 
   @override
@@ -3187,10 +3219,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get memoSaveFailed => '保存失败，输入已保留，请重试';
 
   @override
-  String get memoDeleteEntry => '删除这条记录？';
+  String get memoEntryDeleteObject => '备忘';
 
   @override
-  String get memoDeleteEntryMessage => '删除后无法恢复。';
+  String get credentialDeleteObject => '账号记录';
 
   @override
   String get memoCopy => '复制';
@@ -3223,16 +3255,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get memoCloud => '云端备忘录';
 
   @override
-  String get memoSearchHint => '搜索字段名称或内容';
-
-  @override
-  String get memoSortManual => '手动顺序';
-
-  @override
-  String get memoSortUpdated => '最近编辑';
-
-  @override
   String get memoReorder => '拖动排序';
+
+  @override
+  String get memoReorderHint => '长按卡片可拖动排序';
 
   @override
   String get memoReorderFailed => '顺序保存失败，请重试';
@@ -3470,9 +3496,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get fitnessSaveTemplate => '另存模板';
-
-  @override
-  String get fitnessDeleteMessage => '删除此项目？已生成训练与历史会保留。';
 
   @override
   String get fitnessCompletedChange => '此动作已有完成组，确认替换或移除？';
@@ -3851,7 +3874,25 @@ class AppLocalizationsZh extends AppLocalizations {
   String get fitnessDeletePlan => '删除计划';
 
   @override
-  String get fitnessDeletePlanMessage => '仅删除此计划？已经生成的全部训练与休息记录将保留，包含已完成训练。';
+  String get fitnessWorkoutDeleteObject => '训练';
+
+  @override
+  String get fitnessTemplateDeleteObject => '模板';
+
+  @override
+  String get fitnessPlanDeleteObject => '计划';
+
+  @override
+  String get fitnessCustomExerciseDeleteObject => '自定义动作';
+
+  @override
+  String get fitnessWorkoutDeleteImpact => '已生成的训练与历史会保留。';
+
+  @override
+  String get fitnessPlanDeleteImpact => '已经生成的全部训练与休息记录将保留，包含已完成训练。';
+
+  @override
+  String get fitnessCustomExerciseDeleteImpact => '已有训练记录会保留。';
 
   @override
   String get syncCenterTitle => '同步处理';
@@ -4222,9 +4263,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get fitnessCustomImageTooLarge => '请选择小于 48 KB 的图片';
-
-  @override
-  String get fitnessCustomDeleteConfirm => '删除这个自定义动作？已有训练记录会保留。';
 
   @override
   String get fitnessCustomLimit => '自定义动作容量已满，请删除不用的动作，或将图片换为图标。';
@@ -5828,6 +5866,51 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get commonDone => '完成';
 
   @override
+  String commonSelectedCount(int count) {
+    return '已選 $count 項';
+  }
+
+  @override
+  String get commonSelectAll => '全選';
+
+  @override
+  String get commonDeselectAll => '取消全選';
+
+  @override
+  String get commonExitSelection => '退出選擇';
+
+  @override
+  String commonDeleteSelectedCount(int count) {
+    return '刪除（$count）';
+  }
+
+  @override
+  String commonDeletedCount(int count) {
+    return '已刪除 $count 項';
+  }
+
+  @override
+  String commonDeleteTitleSingle(String object) {
+    return '刪除這條$object？';
+  }
+
+  @override
+  String commonDeleteTitleBatch(String object, int count) {
+    return '刪除選中的 $count 條$object？';
+  }
+
+  @override
+  String commonDeleteDetail(String detail) {
+    return '將刪除「$detail」。';
+  }
+
+  @override
+  String get commonDeleteIrreversible => '此操作無法復原。';
+
+  @override
+  String get commonDeleteFailed => '刪除失敗，請重試';
+
+  @override
   String get homeSelectBillMonth => '選擇帳單月份';
 
   @override
@@ -5873,12 +5956,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get homeDetailNoHistory => '暫無編輯歷史';
 
   @override
-  String get homeDeleteDetailTitle => '刪除這條明細?';
-
-  @override
-  String homeDeleteDetailMessage(Object name) {
-    return '將刪除\"$name\"記錄,此操作無法復原。';
-  }
+  String get txDeleteObject => '帳單';
 
   @override
   String get commonEmpty => '暫無內容';
@@ -6603,9 +6681,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get categoryDetailNoTransactionsSubtext => '該分類下暫無交易記錄';
-
-  @override
-  String get categoryDetailDeleteFailed => '刪除失敗';
 
   @override
   String categoryMigrationTransactionLabel(int count) {
@@ -8379,6 +8454,9 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get dayEventsEmpty => '暫無紀念日';
 
   @override
+  String get dayEventDeleteObject => '紀念日';
+
+  @override
   String get dayNoNext => '支援範圍內暫無下一次日期';
 
   @override
@@ -8513,11 +8591,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   @override
   String dayAgeValue(int count) {
     return '$count周歲';
-  }
-
-  @override
-  String dayDeleteEvent(String name) {
-    return '確定刪除「$name」嗎？';
   }
 
   @override
@@ -8748,9 +8821,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get memoNoEntries => '暫無內容';
 
   @override
-  String get memoNoSearchResult => '沒有符合的帳號密碼';
-
-  @override
   String get memoUntitled => '未命名筆記';
 
   @override
@@ -8813,10 +8883,10 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get memoSaveFailed => '儲存失敗，輸入已保留，請重試';
 
   @override
-  String get memoDeleteEntry => '刪除這條記錄？';
+  String get memoEntryDeleteObject => '備忘';
 
   @override
-  String get memoDeleteEntryMessage => '刪除後無法復原。';
+  String get credentialDeleteObject => '帳號記錄';
 
   @override
   String get memoCopy => '複製';
@@ -8849,16 +8919,10 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get memoCloud => '雲端備忘錄';
 
   @override
-  String get memoSearchHint => '搜尋欄位名稱或內容';
-
-  @override
-  String get memoSortManual => '手動順序';
-
-  @override
-  String get memoSortUpdated => '最近編輯';
-
-  @override
   String get memoReorder => '拖動排序';
+
+  @override
+  String get memoReorderHint => '長按卡片可拖動排序';
 
   @override
   String get memoReorderFailed => '順序儲存失敗，請重試';
@@ -9096,9 +9160,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get fitnessSaveTemplate => '另存範本';
-
-  @override
-  String get fitnessDeleteMessage => '刪除此項目？已產生訓練與歷史會保留。';
 
   @override
   String get fitnessCompletedChange => '此動作已有完成組，確認替換或移除？';
@@ -9477,7 +9538,25 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get fitnessDeletePlan => '刪除計劃';
 
   @override
-  String get fitnessDeletePlanMessage => '僅刪除此計劃？已經產生的全部訓練與休息記錄將保留，包含已完成訓練。';
+  String get fitnessWorkoutDeleteObject => '訓練';
+
+  @override
+  String get fitnessTemplateDeleteObject => '模板';
+
+  @override
+  String get fitnessPlanDeleteObject => '計劃';
+
+  @override
+  String get fitnessCustomExerciseDeleteObject => '自訂動作';
+
+  @override
+  String get fitnessWorkoutDeleteImpact => '已產生的訓練與歷史會保留。';
+
+  @override
+  String get fitnessPlanDeleteImpact => '已經產生的全部訓練與休息記錄將保留，包含已完成訓練。';
+
+  @override
+  String get fitnessCustomExerciseDeleteImpact => '已有訓練紀錄會保留。';
 
   @override
   String get syncCenterTitle => '同步處理';
@@ -9848,9 +9927,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get fitnessCustomImageTooLarge => '請選擇小於 48 KB 的圖片';
-
-  @override
-  String get fitnessCustomDeleteConfirm => '刪除此自訂動作？已有訓練紀錄會保留。';
 
   @override
   String get fitnessCustomLimit => '自訂動作容量已滿，請刪除不用的動作，或將圖片換為圖示。';

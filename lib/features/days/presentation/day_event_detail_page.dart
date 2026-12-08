@@ -29,7 +29,7 @@ class DayEventDetailPage extends ConsumerWidget {
     WidgetRef ref,
     DayEvent event,
   ) async {
-    if (await deleteDayEvent(context, ref, event) && context.mounted) {
+    if (await confirmDeleteDayEvent(context, ref, event) && context.mounted) {
       context.pop();
     }
   }

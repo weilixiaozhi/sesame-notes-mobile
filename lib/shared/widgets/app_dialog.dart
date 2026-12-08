@@ -18,6 +18,7 @@ class AppDialog {
   }
 
   /// 成功后关闭，失败保留内容；提交期间禁止重复操作和返回。
+  /// 删除等破坏性动作用 [destructive] 呈现错误色主按钮。
   static Future<bool> confirmAsync(
     BuildContext context, {
     required String title,
@@ -26,6 +27,7 @@ class AppDialog {
     required String Function(Object) errorMessage,
     String? confirmLabel,
     String? cancelLabel,
+    bool destructive = false,
   }) async {
     final l10n = AppLocalizations.of(context);
     var busy = false;
@@ -39,6 +41,7 @@ class AppDialog {
               child: _buildDialog(
                 title: title,
                 confirming: busy,
+                destructive: destructive,
                 content: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -234,6 +237,7 @@ class AppDialog {
     required List<AppDialogAction> actions,
     bool confirming = false,
     bool balancedActions = false,
+    bool destructive = false,
   }) => AppContentDialog(
     title: title,
     content: content,
@@ -259,6 +263,7 @@ class AppDialog {
               label: action.label,
               onPressed: action.onTap,
               busy: confirming,
+              destructive: destructive,
               fullWidth: false,
             )
           else

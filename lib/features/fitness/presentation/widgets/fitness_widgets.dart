@@ -260,17 +260,19 @@ Future<bool> fitnessRun(
   return false;
 }
 
+/// 删除确认统一使用公共弹窗：标题按对象生成，正文说明业务影响与不可撤销，
+/// 失败在弹窗内联显示，不额外叠加页面提示。
 Future<bool> fitnessDelete(
   BuildContext context,
-  Future<void> Function() action,
-) {
-  final l = AppLocalizations.of(context);
-  return AppDialog.confirmAsync(
+  Future<void> Function() action, {
+  required String objectLabel,
+  required String impact,
+}) {
+  return showAppDeleteConfirmation(
     context,
-    title: l.commonDelete,
-    message: l.fitnessDeleteMessage,
+    objectLabel: objectLabel,
+    impact: impact,
     onConfirm: action,
-    errorMessage: (_) => l.fitnessSaveFailed,
   );
 }
 
@@ -414,6 +416,8 @@ class FitnessWorkoutMenu extends ConsumerWidget {
               () => ref
                   .read(dataLifecycleProvider)
                   .deleteTarget(SyncTarget('fitness_workout', workout.id)),
+              objectLabel: l.fitnessWorkoutDeleteObject,
+              impact: l.fitnessWorkoutDeleteImpact,
             );
         }
       },
@@ -448,21 +452,15 @@ class _FitnessPlanMenuState extends ConsumerState<FitnessPlanMenu> {
         if (_busy) return;
         setState(() => _busy = true);
         try {
-          if (await AppDialog.confirm(
-                    context,
-                    title: l.fitnessDeletePlan,
-                    okLabel: l.fitnessDeletePlan,
-                    message: l.fitnessDeletePlanMessage,
-                  ) ==
-                  true &&
-              context.mounted) {
-            await fitnessRun(
-              context,
-              () => ref
-                  .read(dataLifecycleProvider)
-                  .deleteTarget(SyncTarget('fitness_plan', plan.id)),
-            );
-          }
+          // 统一弹窗负责确认与失败提示，删除失败时保留弹窗供重试。
+          await showAppDeleteConfirmation(
+            context,
+            objectLabel: l.fitnessPlanDeleteObject,
+            impact: l.fitnessPlanDeleteImpact,
+            onConfirm: () => ref
+                .read(dataLifecycleProvider)
+                .deleteTarget(SyncTarget('fitness_plan', plan.id)),
+          );
         } finally {
           if (mounted) setState(() => _busy = false);
         }
@@ -514,6 +512,8 @@ class _FitnessTemplateMenuState extends ConsumerState<FitnessTemplateMenu> {
               () => ref
                   .read(dataLifecycleProvider)
                   .deleteTarget(SyncTarget('fitness_template', template.id)),
+              objectLabel: l.fitnessTemplateDeleteObject,
+              impact: l.fitnessWorkoutDeleteImpact,
             );
           }
         } finally {

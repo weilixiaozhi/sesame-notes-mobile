@@ -177,24 +177,18 @@ class MemoRepository
   );
 
   /// 账号密码卡片按所属本查询：列表页只展示当前选中的账号密码本。
-  ///
-  /// [search] 非空时按全部字段的名称与取值过滤（卡片名称只用于显示），
-  /// 空串保持原有全量口径。
   @override
   Stream<List<MemoEntry>> watchCredentialEntries({
     required String bookId,
     String? accountId,
     int? limit = 100,
-    String search = '',
-    CredentialSort sort = CredentialSort.manual,
   }) => _entryQuery(
     accountId: accountId,
     scope: "b.type='$memoBookTypeCredentials' AND b.id=?",
     scopeValue: bookId,
     includeBody: false,
     limit: limit,
-    search: search,
-    credentialSort: sort,
+    credentialSummary: true,
   ).watch();
 
   /// 单本列表与账号密码全集共用同一套列投影、预览与排序。
@@ -206,8 +200,7 @@ class MemoRepository
     DateTime? start,
     DateTime? end,
     int? limit,
-    String search = '',
-    CredentialSort? credentialSort,
+    bool credentialSummary = false,
   }) {
     final columns = db.memoEntries.$columns
         .map((column) {
@@ -215,7 +208,7 @@ class MemoRepository
           if (!includeBody) {
             if (name == 'body') return 'NULL AS "$name"';
             if (name == 'title') {
-              if (credentialSort != null) return 'm."$name"';
+              if (credentialSummary) return 'm."$name"';
               return 'substr(CAST(m."$name" AS BLOB),1,2048) AS "$name"';
             }
           }
@@ -240,38 +233,20 @@ class MemoRepository
         d.Variable(end.millisecondsSinceEpoch),
       ]);
     }
-    // 关键词过滤在 SQL 内完成：按卡片字段名称与取值匹配（卡片名称只用于显示），
-    // 字段遍历与摘要读取共用同一份 json_each 展开口径，列表仍只读摘要、不解析正文。
-    final keyword = search.trim();
-    final searchClause = keyword.isEmpty
-        ? ''
-        : " AND b.type='credentials' AND EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(m.body) THEN m.body ELSE '{}' END, '\$.fields') AS s WHERE json_extract(s.value, '\$.label') LIKE ? ESCAPE '\\' OR json_extract(s.value, '\$.value') LIKE ? ESCAPE '\\')";
-    // 名称排序在完整摘要集合上由系统中文排序器完成，不能先截断分页。
-    final ordering = switch (credentialSort) {
-      CredentialSort.updated => 'm.updated_at DESC,m.id ASC',
-      CredentialSort.manual ||
-      CredentialSort.title => 'm.order_key ASC,m.id ASC',
-      null when start != null => 'm.updated_at DESC,m.id ASC',
-      null =>
-        "CASE WHEN b.type='credentials' THEN m.order_key END ASC,"
-            "CASE WHEN b.type='normal' THEN m.updated_at END DESC,m.id ASC",
-    };
+    // 账号密码按手动顺序，普通笔记按最近编辑；日期查询只关心当天内容。
+    final ordering = start != null
+        ? 'm.updated_at DESC,m.id ASC'
+        : "CASE WHEN b.type='credentials' THEN m.order_key END ASC,"
+              "CASE WHEN b.type='normal' THEN m.updated_at END DESC,m.id ASC";
     return db
         .customSelect(
-          'SELECT $columns, $preview AS preview_text FROM memo_entries m JOIN memo_books b ON b.id=m.memo_book_id WHERE $scope AND $_visible AND m.deleted_at IS NULL$range$searchClause ORDER BY $ordering${limit == null ? '' : ' LIMIT ?'}',
-          variables: [
-            ...variables,
-            if (keyword.isNotEmpty) ...[
-              d.Variable(_likePattern(keyword)),
-              d.Variable(_likePattern(keyword)),
-            ],
-            if (limit != null) d.Variable(limit),
-          ],
+          'SELECT $columns, $preview AS preview_text FROM memo_entries m JOIN memo_books b ON b.id=m.memo_book_id WHERE $scope AND $_visible AND m.deleted_at IS NULL$range ORDER BY $ordering${limit == null ? '' : ' LIMIT ?'}',
+          variables: [...variables, if (limit != null) d.Variable(limit)],
           readsFrom: {db.memoEntries, db.memoBooks},
         )
         .map((row) {
           final data = Map<String, dynamic>.from(row.data);
-          if (!includeBody && credentialSort == null) {
+          if (!includeBody && !credentialSummary) {
             data['title'] = _preview(data['title']) ?? '';
           }
           return memoEntryFromRow(
@@ -290,10 +265,6 @@ class MemoRepository
         : value as String;
     return String.fromCharCodes(text.runes.take(512));
   }
-
-  /// 关键词转 LIKE 模式：转义通配符后两端加 %，让用户输入的 % 与 _ 按字面匹配。
-  String _likePattern(String keyword) =>
-      '%${keyword.replaceAll('\\', '\\\\').replaceAll('%', '\\%').replaceAll('_', '\\_')}%';
 
   @override
   Future<List<MemoEntry>> getEntries(String id, {String? accountId}) =>
@@ -554,29 +525,64 @@ class MemoRepository
     if (old != null && (old.memoBookId != book.id || old.deletedAt != null)) {
       throw StateError('MEMO_ENTRY_CHANGED');
     }
+    final now = preserveTimes ? value.updatedAt : DateTime.now().toUtc();
     int? order = old?.orderKey;
     if (value.isCard && old == null) {
-      final max = db.memoEntries.orderKey.max();
-      final row =
-          await (db.selectOnly(db.memoEntries)
-                ..addColumns([max])
-                ..where(
-                  db.memoEntries.memoBookId.equals(book.id) &
-                      db.memoEntries.deletedAt.isNull(),
-                ))
-              .getSingle();
-      final last = row.read(max) ?? -1;
       if (preserveTimes && value.orderKey != null) {
         order = value.orderKey;
       } else {
-        // 仅活动卡片决定追加位置；先检查上限，避免整数加法溢出为负值。
-        if (last == 9223372036854775807) {
+        // 新建卡片显示在最上面：活动卡片顺序键整体后移一位，新卡片占用第 0 位。
+        final entries = await getEntries(book.id, accountId: target.accountId);
+        var lastOrder = -1;
+        for (final entry in entries) {
+          final key = entry.orderKey ?? 0;
+          if (key > lastOrder) lastOrder = key;
+        }
+        // 先检查上限，避免整数加法溢出为负值。
+        if (lastOrder == 9223372036854775807) {
           throw StateError('MEMO_ORDER_CAPACITY');
         }
-        order = last + 1;
+        if (preserveTimes) {
+          // 恢复/导入缺少显式顺序键时保持追加语义。
+          order = lastOrder + 1;
+        } else {
+          for (final entry in entries) {
+            final shiftedKey = (entry.orderKey ?? 0) + 1;
+            await (db.update(
+              db.memoEntries,
+            )..where((row) => row.id.equals(entry.id))).write(
+              MemoEntriesCompanion(
+                orderKey: d.Value(shiftedKey),
+                updatedAt: d.Value(now),
+              ),
+            );
+            final shifted = MemoEntry(
+              id: entry.id,
+              memoBookId: entry.memoBookId,
+              bookType: entry.bookType,
+              title: entry.title,
+              bodyJson: entry.bodyJson,
+              orderKey: shiftedKey,
+              createdAt: entry.createdAt,
+              updatedAt: now,
+              serverRevision: entry.serverRevision,
+              sourceEntryId: entry.sourceEntryId,
+              sourceConflictId: entry.sourceConflictId,
+            );
+            await _record(
+              book,
+              'memo_entry',
+              entry.id,
+              'upsert',
+              shifted.payload,
+              now,
+              entry.serverRevision ?? 0,
+            );
+          }
+          order = 0;
+        }
       }
     }
-    final now = preserveTimes ? value.updatedAt : DateTime.now().toUtc();
     final saved = MemoEntry(
       id: value.id,
       memoBookId: book.id,

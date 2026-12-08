@@ -219,16 +219,34 @@ dayDisplayEntries<T>(
 }
 
 /// 纪念日明细复用记账图标与左右列，原始起止日期在名称下逐行显示。
-class DayEventListItem extends ConsumerWidget {
-  /// 日期由页面统一提供，日历可补充阶段起止标记。
-  const DayEventListItem({super.key, required this.event, required this.today});
+class DayEventListItem extends StatelessWidget {
+  /// 日期由页面统一提供，打开详情与删除行为由调用方注入；选择态行首改为复选框。
+  const DayEventListItem({
+    super.key,
+    required this.event,
+    required this.today,
+    this.onTap,
+    this.onLongPress,
+    this.selectionMode = false,
+    this.selected = false,
+    this.onSelectionChanged,
+  });
 
   final DayEvent event;
   final DateOnly today;
 
+  /// 浏览态整行点击打开详情，长按执行调用方定义的业务动作。
+  final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
+
+  /// 选择模式记录当前行是否被选中，整行点击切换选中且长按不再触发业务动作。
+  final bool selectionMode;
+  final bool selected;
+  final VoidCallback? onSelectionChanged;
+
   /// 明细行显示原始日期摘要，完整内容由共用详情弹层承载。
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     try {
       final l10n = AppLocalizations.of(context);
       final definition = const DayDateRules().validateAndProject(
@@ -242,7 +260,12 @@ class DayEventListItem extends ConsumerWidget {
               definition.event?.solarDate == target &&
               target.isBefore(today));
       return DetailListItem(
-        leading: _dayListIcon(context, definition.category),
+        leading: selectionMode
+            ? AppSelectableCheckbox(
+                value: selected,
+                onChanged: (_) => onSelectionChanged?.call(),
+              )
+            : _dayListIcon(context, definition.category),
         title: definition.name,
         subtitle: DetailListSubtitle(
           child: Text(
@@ -290,12 +313,20 @@ class DayEventListItem extends ConsumerWidget {
           ),
           secondary: showTarget ? Text(target.iso8601) : null,
         ),
-        onLongPress: () => deleteDayEvent(context, ref, event),
-        onTap: () => openDayEvent(context, ref, event),
+        onLongPress: selectionMode ? null : onLongPress,
+        onTap: selectionMode ? onSelectionChanged : onTap,
       );
     } catch (error, stackTrace) {
       logger.error('DaysDisplay', '生成日子明细失败', error, stackTrace);
-      return DayInvalidEventTile(event: event);
+      // 计算失败回退为异常行，交互与选择状态沿用调用方注入的行为。
+      return DayInvalidEventTile(
+        event: event,
+        onTap: onTap,
+        onLongPress: onLongPress,
+        selectionMode: selectionMode,
+        selected: selected,
+        onSelectionChanged: onSelectionChanged,
+      );
     }
   }
 }
@@ -318,20 +349,40 @@ Widget _dayListIcon(BuildContext context, String category) => DetailListIcon(
 );
 
 /// 异常项保持名称和详情入口，使用户能定位原记录并明确编辑修复。
-class DayInvalidEventTile extends ConsumerWidget {
-  const DayInvalidEventTile({super.key, required this.event});
+class DayInvalidEventTile extends StatelessWidget {
+  /// 打开详情与删除行为由调用方注入，选择态行首改为复选框。
+  const DayInvalidEventTile({
+    super.key,
+    required this.event,
+    this.onTap,
+    this.onLongPress,
+    this.selectionMode = false,
+    this.selected = false,
+    this.onSelectionChanged,
+  });
+
   final DayEvent event;
+  final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
+  final bool selectionMode;
+  final bool selected;
+  final VoidCallback? onSelectionChanged;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) => DetailListItem(
-    leading: _dayListIcon(context, event.definition.category),
+  Widget build(BuildContext context) => DetailListItem(
+    leading: selectionMode
+        ? AppSelectableCheckbox(
+            value: selected,
+            onChanged: (_) => onSelectionChanged?.call(),
+          )
+        : _dayListIcon(context, event.definition.category),
     title: event.definition.name,
     subtitle: DetailListSubtitle(
       child: Text(AppLocalizations.of(context).dayRecordInvalid),
     ),
     trailing: const SizedBox.shrink(),
-    onLongPress: () => deleteDayEvent(context, ref, event),
-    onTap: () => openDayEvent(context, ref, event),
+    onLongPress: selectionMode ? null : onLongPress,
+    onTap: selectionMode ? onSelectionChanged : onTap,
   );
 }
 
@@ -361,7 +412,7 @@ String dayStatisticLabel(
   );
 }
 
-/// 首页、日历和异常项共用详情入口，点击与访问保留同一随机操作流。
+/// 首页与日历共用的详情入口，点击与访问保留同一随机操作流。
 Future<void> openDayEvent(
   BuildContext context,
   WidgetRef ref,
@@ -393,50 +444,64 @@ Future<void> openDayEvent(
   }
 }
 
-/// 首页长按和详情删除共用固定目标确认、会话复核及失败重试。
-Future<bool> deleteDayEvent(
+/// 单条删除确认：首页长按、日历长按与详情删除共用统一删除弹窗。
+///
+/// 确认后删除该记录并记录一次删除埋点；确认框内的失败由弹窗内联展示，
+/// 调用方无需再叠加提示，仅根据返回结果决定是否关闭详情。
+Future<bool> confirmDeleteDayEvent(
   BuildContext context,
   WidgetRef ref,
   DayEvent event,
-) async {
+) {
   final l10n = AppLocalizations.of(context);
-  final sourcePage = productAnalyticsEntryPage(
+  return showAppDeleteConfirmation(
     context,
-    ref.read,
-    fallbackPageId: 'days',
+    objectLabel: l10n.dayEventDeleteObject,
+    detail: event.definition.name,
+    onConfirm: () => deleteDayEvents(context, ref, [event]),
   );
+}
+
+/// 批量删除日子事件：固定一次父本目标后逐条删除，并只记录一次删除埋点。
+///
+/// 同一批记录属于同一本子，删除前只解析一次目标；任一条删除失败都会向上抛出，
+/// 由确认弹窗内联展示错误。页面在确认成功后才退出选择模式并提示删除数量。
+Future<void> deleteDayEvents(
+  BuildContext context,
+  WidgetRef ref,
+  List<DayEvent> events,
+) async {
+  if (events.isEmpty) return;
   final parentContext = ref
       .read(productAnalyticsControllerProvider)
       .beginFlow();
   try {
     final actions = ref.read(dayActionsProvider);
-    final target = await actions.target(event.dayBookId);
-    if (!context.mounted) return false;
-    return await AppDialog.confirmAsync(
-      context,
-      title: l10n.commonDelete,
-      message: l10n.dayDeleteEvent(event.definition.name),
-      onConfirm: () async {
-        final analyticsContext = ref
-            .read(productAnalyticsControllerProvider)
-            .captureContext(parent: parentContext);
-        await actions.deleteEvent(event, target);
-        if (context.mounted) {
-          ref
-              .read(productAnalyticsControllerProvider)
-              .trackAction(
-                pageId: sourcePage,
-                action: ProductAction.daysEventDeleted,
-                context: analyticsContext,
-              );
-        }
-      },
-      errorMessage: (_) => l10n.daySaveFailed,
-    );
+    // 批量记录共享父本，确认后只解析一次删除目标。
+    final target = await actions.target(events.first.dayBookId);
+    if (!context.mounted) return;
+    for (final event in events) {
+      await actions.deleteEvent(event, target);
+    }
+    if (!context.mounted) return;
+    // 批量删除无论条数只记录一次业务删除埋点。
+    final analyticsContext = ref
+        .read(productAnalyticsControllerProvider)
+        .captureContext(parent: parentContext);
+    ref
+        .read(productAnalyticsControllerProvider)
+        .trackAction(
+          pageId: productAnalyticsEntryPage(
+            context,
+            ref.read,
+            fallbackPageId: 'days',
+          ),
+          action: ProductAction.daysEventDeleted,
+          context: analyticsContext,
+        );
   } catch (error, stackTrace) {
-    logger.error('DayDelete', '删除日子失败，保留原记录', error, stackTrace);
-    if (context.mounted) showToast(context, l10n.daySaveFailed);
-    return false;
+    logger.error('DayDelete', '删除日子事件失败', error, stackTrace);
+    rethrow;
   }
 }
 

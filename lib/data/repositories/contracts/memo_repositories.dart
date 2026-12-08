@@ -1,7 +1,6 @@
 import '../../models/memo.dart';
 import '../../models/memo_json.dart';
 import '../../models/memo_import_preview.dart';
-import '../../models/memo_order.dart';
 import '../../models/private_book.dart';
 
 /// 笔记目录、列表与日历只读查询端口。
@@ -43,13 +42,11 @@ abstract interface class MemoQueryRepository {
     String? accountId,
   });
 
-  /// 提供当前用例所需的 watchCredentialEntries 能力，身份与事务由实现维护。
+  /// 当前账号密码本按手动顺序返回卡片摘要。
   Stream<List<MemoEntry>> watchCredentialEntries({
     required String bookId,
     String? accountId,
     int? limit = 100,
-    String search = '',
-    CredentialSort sort = CredentialSort.manual,
   });
 }
 

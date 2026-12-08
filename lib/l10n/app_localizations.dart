@@ -466,6 +466,72 @@ abstract class AppLocalizations {
   /// **'Done'**
   String get commonDone;
 
+  /// No description provided for @commonSelectedCount.
+  ///
+  /// In en, this message translates to:
+  /// **'Selected {count}'**
+  String commonSelectedCount(int count);
+
+  /// No description provided for @commonSelectAll.
+  ///
+  /// In en, this message translates to:
+  /// **'Select all'**
+  String get commonSelectAll;
+
+  /// No description provided for @commonDeselectAll.
+  ///
+  /// In en, this message translates to:
+  /// **'Deselect all'**
+  String get commonDeselectAll;
+
+  /// No description provided for @commonExitSelection.
+  ///
+  /// In en, this message translates to:
+  /// **'Exit selection'**
+  String get commonExitSelection;
+
+  /// No description provided for @commonDeleteSelectedCount.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete ({count})'**
+  String commonDeleteSelectedCount(int count);
+
+  /// No description provided for @commonDeletedCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Deleted 1 item} other{Deleted {count} items}}'**
+  String commonDeletedCount(int count);
+
+  /// No description provided for @commonDeleteTitleSingle.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete this {object}?'**
+  String commonDeleteTitleSingle(String object);
+
+  /// No description provided for @commonDeleteTitleBatch.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete selected {object} ({count})?'**
+  String commonDeleteTitleBatch(String object, int count);
+
+  /// No description provided for @commonDeleteDetail.
+  ///
+  /// In en, this message translates to:
+  /// **'\"{detail}\" will be deleted.'**
+  String commonDeleteDetail(String detail);
+
+  /// No description provided for @commonDeleteIrreversible.
+  ///
+  /// In en, this message translates to:
+  /// **'This action cannot be undone.'**
+  String get commonDeleteIrreversible;
+
+  /// No description provided for @commonDeleteFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete failed. Please try again.'**
+  String get commonDeleteFailed;
+
   /// No description provided for @homeSelectBillMonth.
   ///
   /// In en, this message translates to:
@@ -556,17 +622,11 @@ abstract class AppLocalizations {
   /// **'No edit history'**
   String get homeDetailNoHistory;
 
-  /// No description provided for @homeDeleteDetailTitle.
+  /// No description provided for @txDeleteObject.
   ///
   /// In en, this message translates to:
-  /// **'Delete this entry?'**
-  String get homeDeleteDetailTitle;
-
-  /// No description provided for @homeDeleteDetailMessage.
-  ///
-  /// In en, this message translates to:
-  /// **'This will delete the \"{name}\" record. This action cannot be undone.'**
-  String homeDeleteDetailMessage(Object name);
+  /// **'entry'**
+  String get txDeleteObject;
 
   /// No description provided for @commonEmpty.
   ///
@@ -1929,12 +1989,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'No transactions in this category yet'**
   String get categoryDetailNoTransactionsSubtext;
-
-  /// No description provided for @categoryDetailDeleteFailed.
-  ///
-  /// In en, this message translates to:
-  /// **'Delete failed'**
-  String get categoryDetailDeleteFailed;
 
   /// No description provided for @categoryMigrationTransactionLabel.
   ///
@@ -5270,6 +5324,12 @@ abstract class AppLocalizations {
   /// **'No anniversaries yet'**
   String get dayEventsEmpty;
 
+  /// No description provided for @dayEventDeleteObject.
+  ///
+  /// In en, this message translates to:
+  /// **'anniversary'**
+  String get dayEventDeleteObject;
+
   /// No description provided for @dayNoNext.
   ///
   /// In en, this message translates to:
@@ -5527,12 +5587,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Age {count}'**
   String dayAgeValue(int count);
-
-  /// No description provided for @dayDeleteEvent.
-  ///
-  /// In en, this message translates to:
-  /// **'Delete “{name}”?'**
-  String dayDeleteEvent(String name);
 
   /// No description provided for @dayDeleteBook.
   ///
@@ -5924,12 +5978,6 @@ abstract class AppLocalizations {
   /// **'No entries yet'**
   String get memoNoEntries;
 
-  /// No description provided for @memoNoSearchResult.
-  ///
-  /// In en, this message translates to:
-  /// **'No matching accounts'**
-  String get memoNoSearchResult;
-
   /// No description provided for @memoUntitled.
   ///
   /// In en, this message translates to:
@@ -6050,17 +6098,17 @@ abstract class AppLocalizations {
   /// **'Save failed. Your input is kept; please retry.'**
   String get memoSaveFailed;
 
-  /// No description provided for @memoDeleteEntry.
+  /// No description provided for @memoEntryDeleteObject.
   ///
   /// In en, this message translates to:
-  /// **'Delete this record?'**
-  String get memoDeleteEntry;
+  /// **'note'**
+  String get memoEntryDeleteObject;
 
-  /// No description provided for @memoDeleteEntryMessage.
+  /// No description provided for @credentialDeleteObject.
   ///
   /// In en, this message translates to:
-  /// **'This cannot be undone.'**
-  String get memoDeleteEntryMessage;
+  /// **'account entry'**
+  String get credentialDeleteObject;
 
   /// No description provided for @memoCopy.
   ///
@@ -6122,29 +6170,17 @@ abstract class AppLocalizations {
   /// **'Cloud memo books'**
   String get memoCloud;
 
-  /// No description provided for @memoSearchHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Search field name or value'**
-  String get memoSearchHint;
-
-  /// No description provided for @memoSortManual.
-  ///
-  /// In en, this message translates to:
-  /// **'Manual order'**
-  String get memoSortManual;
-
-  /// No description provided for @memoSortUpdated.
-  ///
-  /// In en, this message translates to:
-  /// **'Recently edited'**
-  String get memoSortUpdated;
-
   /// No description provided for @memoReorder.
   ///
   /// In en, this message translates to:
   /// **'Drag to reorder'**
   String get memoReorder;
+
+  /// No description provided for @memoReorderHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Long-press a card to reorder'**
+  String get memoReorderHint;
 
   /// No description provided for @memoReorderFailed.
   ///
@@ -6601,12 +6637,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Save as template'**
   String get fitnessSaveTemplate;
-
-  /// No description provided for @fitnessDeleteMessage.
-  ///
-  /// In en, this message translates to:
-  /// **'Delete this item? Previously generated workouts and history are kept.'**
-  String get fitnessDeleteMessage;
 
   /// No description provided for @fitnessCompletedChange.
   ///
@@ -7352,11 +7382,47 @@ abstract class AppLocalizations {
   /// **'Delete plan'**
   String get fitnessDeletePlan;
 
-  /// No description provided for @fitnessDeletePlanMessage.
+  /// No description provided for @fitnessWorkoutDeleteObject.
   ///
   /// In en, this message translates to:
-  /// **'Delete only this plan? All generated workouts and rest days, including completed workouts, will be kept.'**
-  String get fitnessDeletePlanMessage;
+  /// **'workout'**
+  String get fitnessWorkoutDeleteObject;
+
+  /// No description provided for @fitnessTemplateDeleteObject.
+  ///
+  /// In en, this message translates to:
+  /// **'template'**
+  String get fitnessTemplateDeleteObject;
+
+  /// No description provided for @fitnessPlanDeleteObject.
+  ///
+  /// In en, this message translates to:
+  /// **'plan'**
+  String get fitnessPlanDeleteObject;
+
+  /// No description provided for @fitnessCustomExerciseDeleteObject.
+  ///
+  /// In en, this message translates to:
+  /// **'custom exercise'**
+  String get fitnessCustomExerciseDeleteObject;
+
+  /// No description provided for @fitnessWorkoutDeleteImpact.
+  ///
+  /// In en, this message translates to:
+  /// **'Generated workouts and history will be kept.'**
+  String get fitnessWorkoutDeleteImpact;
+
+  /// No description provided for @fitnessPlanDeleteImpact.
+  ///
+  /// In en, this message translates to:
+  /// **'All generated workouts and rest records will be kept, including completed workouts.'**
+  String get fitnessPlanDeleteImpact;
+
+  /// No description provided for @fitnessCustomExerciseDeleteImpact.
+  ///
+  /// In en, this message translates to:
+  /// **'Existing workout records will be kept.'**
+  String get fitnessCustomExerciseDeleteImpact;
 
   /// No description provided for @syncCenterTitle.
   ///
@@ -7897,12 +7963,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Please choose an image smaller than 48 KB'**
   String get fitnessCustomImageTooLarge;
-
-  /// No description provided for @fitnessCustomDeleteConfirm.
-  ///
-  /// In en, this message translates to:
-  /// **'Delete this custom exercise? Existing workout records will be kept.'**
-  String get fitnessCustomDeleteConfirm;
 
   /// No description provided for @fitnessCustomLimit.
   ///

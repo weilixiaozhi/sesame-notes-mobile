@@ -1,4 +1,4 @@
-﻿package com.sesame.notes
+package com.sesame.notes
 
 import android.app.NotificationManager
 import android.content.Context
@@ -27,12 +27,10 @@ class MainActivity : FlutterFragmentActivity() {
     private var clockChannel: EventChannel? = null
     private var clockReceiver: BroadcastReceiver? = null
     private var deviceMetadataChannel: MethodChannel? = null
-    private var memoNameOrderChannel: MethodChannel? = null
 
     /** 注册 Flutter 需要的原生通道。 */
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        memoNameOrderChannel = MemoNameOrder.register(flutterEngine.dartExecutor.binaryMessenger)
         deviceMetadataChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "com.sesame_notes.device_metadata"
@@ -236,8 +234,6 @@ class MainActivity : FlutterFragmentActivity() {
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         deviceMetadataChannel?.setMethodCallHandler(null)
         deviceMetadataChannel = null
-        memoNameOrderChannel?.setMethodCallHandler(null)
-        memoNameOrderChannel = null
         stopClockMonitoring()
         clockChannel?.setStreamHandler(null)
         clockChannel = null

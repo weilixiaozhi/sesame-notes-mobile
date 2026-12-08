@@ -3,8 +3,6 @@ import '../../../shared/providers/read_provider_future.dart';
 import '../../../data/models/private_book.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../data/models/memo.dart';
-import '../../../data/models/memo_order.dart';
-import '../infrastructure/memo_name_order.dart';
 import '../../../infrastructure/api/api_client_provider.dart';
 import '../../../shared/providers/account_state_provider.dart';
 import '../../../shared/providers/memo_repository_provider.dart';
@@ -46,16 +44,8 @@ final memoCredentialBooksProvider = Provider<AsyncValue<List<MemoBook>>>(
   (ref) => ref.watch(memoBooksByTypeProvider(memoBookTypeCredentials)),
 );
 
-/// 账号密码条目的列表查询：当前本 + 关键词，关键词在 SQL 内过滤。
-typedef CredentialEntriesQuery = ({
-  String bookId,
-  int limit,
-  String search,
-  CredentialSort sort,
-});
-
-/// 中文名称比较只接收卡片名称和身份，可在测试中注入系统排序器。
-final memoNameOrderProvider = Provider<MemoNameOrder>((ref) => MemoNameOrder());
+/// 账号密码条目的列表查询：当前本 + 分页大小，顺序由仓储的手动顺序决定。
+typedef CredentialEntriesQuery = ({String bookId, int limit});
 
 /// 账号密码列表只展示当前选中的账号密码本。
 final memoCredentialEntriesProvider = StreamProvider.autoDispose
@@ -65,15 +55,8 @@ final memoCredentialEntriesProvider = StreamProvider.autoDispose
           .watchCredentialEntries(
             bookId: query.bookId,
             accountId: ref.watch(currentAccountIdProvider),
-            limit: query.sort == CredentialSort.title ? null : query.limit,
-            search: query.search,
-            sort: query.sort,
-          )
-          .asyncMap((entries) async {
-            if (query.sort != CredentialSort.title) return entries;
-            final sorted = await ref.read(memoNameOrderProvider).sort(entries);
-            return sorted.take(query.limit).toList();
-          }),
+            limit: query.limit,
+          ),
     );
 
 /// 两类本子各有自己的当前本，偏好 key 与目录监听互不影响；无本时不隐式创建。

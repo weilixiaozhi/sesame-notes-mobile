@@ -5,10 +5,11 @@ import 'package:flutter_list_view/flutter_list_view.dart';
 import 'package:visibility_detector/visibility_detector.dart';
 import 'package:decimal/decimal.dart';
 import 'package:sesame_notes/data/models.dart';
-// 列表项的删除和编辑动作由调用方注入。
+// 列表行的点击与分类动作由调用方注入，多选状态由页面控制器驱动。
 import 'package:sesame_notes/shared/providers/ledger_selection_providers.dart';
 // 精确导入而非 barrel 自引用，避免 biz.dart export 本文件时形成循环依赖
 import 'package:sesame_notes/shared/widgets/app_empty.dart';
+import 'package:sesame_notes/shared/widgets/app_selection.dart';
 import 'package:sesame_notes/shared/widgets/day_section_header.dart';
 import 'package:sesame_notes/features/transactions/presentation/widgets/transaction/transaction_list_item.dart';
 import 'package:sesame_notes/shared/formatting/category_utils.dart';
@@ -45,13 +46,12 @@ class TransactionList extends ConsumerStatefulWidget {
   /// 列表控制器（可选，用于精准跳转）
   final FlutterListViewController? controller;
 
-  /// 列表项点击回调：onTap / onCategoryTap / onDelete 三个动作由调用方决定
-  /// 如何打开编辑器 / 删除（首页用长按删除 + 模态确认）。
+  /// 列表多选状态：页面持有，行内复选框与页面底部操作栏共用同一控制器。
+  final AppSelectionController selection;
+
+  /// 列表项点击回调：进入详情或编辑器由调用方决定。
   final Future<void> Function(TransactionDisplay t, CategoryDisplay? category)?
   onEdit;
-
-  /// 列表项删除回调（长按触发后的最终删除动作）。
-  final Future<void> Function(TransactionDisplay t)? onDelete;
 
   /// 列表项点击分类图标的回调。
   final Future<void> Function(CategoryDisplay category)? onCategoryTap;
@@ -88,8 +88,8 @@ class TransactionList extends ConsumerStatefulWidget {
     this.onDateVisibilityChanged,
     this.emptyWidget,
     this.controller,
+    required this.selection,
     this.onEdit,
-    this.onDelete,
     this.onCategoryTap,
     this.memberDisplayMap,
     this.isShared = false,
@@ -210,6 +210,11 @@ class TransactionListState extends ConsumerState<TransactionList> {
 
   @override
   Widget build(BuildContext context) {
+    // 列表数据刷新时同步当前可见交易 id，已不在列表中的选中项自动清理。
+    widget.selection.syncAvailable(
+      widget.transactions.map((item) => item.t.id),
+    );
+    final selectionActive = widget.selection.active;
     final parentNames = _parentCategoryNames(context);
     final aaEnabled =
         widget.billPresentation &&
@@ -309,7 +314,7 @@ class TransactionListState extends ConsumerState<TransactionList> {
               context,
             );
 
-            // 删除入口为长按 → 外部 onDelete 回调。
+            // 浏览态长按进入选择模式并选中当前行；选择态长按与分类图标点击都禁用。
             final row = _TransactionListRow(
               it: it,
               categoryName: categoryName,
@@ -328,24 +333,25 @@ class TransactionListState extends ConsumerState<TransactionList> {
                   aaEnabled && AaMode.fromDb(it.t.aaMode) != AaMode.noSplit,
               memberDisplayMap: widget.memberDisplayMap,
               isShared: widget.isShared,
+              isSelectionMode: selectionActive,
+              isSelected: widget.selection.contains(it.t.id),
+              onSelectionChanged: () => widget.selection.toggle(it.t.id),
               onTap: widget.onEdit == null
                   ? null
                   : () async {
                       await widget.onEdit!(it.t, it.category);
                     },
               onCategoryTap:
-                  (widget.onCategoryTap == null || it.category?.id == null)
+                  (selectionActive ||
+                      widget.onCategoryTap == null ||
+                      it.category?.id == null)
                   ? null
                   : () async {
                       await widget.onCategoryTap!(it.category!);
                     },
-              onLongPress: widget.onDelete == null
+              onLongPress: selectionActive
                   ? null
-                  : () async {
-                      // 删除确认统一由调用方(onDelete)负责(首页会展示"将删除{分类}"提示),
-                      // 此处不重复弹窗,避免双重确认。
-                      await widget.onDelete!(it.t);
-                    },
+                  : () => widget.selection.enter(it.t.id),
             );
             if (!widget.cardGroups) return row;
             final lastOfDay =
@@ -468,7 +474,7 @@ class TransactionListState extends ConsumerState<TransactionList> {
   }
 }
 
-/// 单条交易行：长按删除 + 点击编辑。封装后便于在 _buildListDelegate 中复用。
+/// 单条交易行：浏览态点击查看详情、长按进入多选，选择态点击切换选中。
 class _TransactionListRow extends StatelessWidget {
   final ({TransactionDisplay t, CategoryDisplay? category}) it;
   final String categoryName;
@@ -478,6 +484,9 @@ class _TransactionListRow extends StatelessWidget {
   final bool participatesInAa;
   final Map<String, LedgerMemberDisplay>? memberDisplayMap;
   final bool isShared;
+  final bool isSelectionMode;
+  final bool isSelected;
+  final VoidCallback? onSelectionChanged;
   final VoidCallback? onTap;
   final VoidCallback? onCategoryTap;
   final VoidCallback? onLongPress;
@@ -491,6 +500,9 @@ class _TransactionListRow extends StatelessWidget {
     required this.participatesInAa,
     required this.memberDisplayMap,
     required this.isShared,
+    required this.isSelectionMode,
+    required this.isSelected,
+    required this.onSelectionChanged,
     required this.onTap,
     required this.onCategoryTap,
     required this.onLongPress,
@@ -520,6 +532,9 @@ class _TransactionListRow extends StatelessWidget {
         creatorMemberId: it.t.createdByMemberId,
         editorMemberId: it.t.lastEditedByMemberId,
         isShared: isShared,
+        isSelectionMode: isSelectionMode,
+        isSelected: isSelected,
+        onSelectionChanged: onSelectionChanged,
         onTap: onTap,
         onCategoryTap: onCategoryTap,
       ),

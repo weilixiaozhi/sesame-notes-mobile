@@ -20,8 +20,10 @@ import '../../../l10n/app_localizations.dart';
 import '../../../shared/providers/account_state_provider.dart';
 import '../../../shared/providers/sync_providers.dart';
 
+import '../../../shared/widgets/app_delete_confirm.dart';
 import '../../../shared/widgets/app_empty.dart';
 
+import '../../../shared/widgets/app_selection.dart';
 import '../../../shared/widgets/app_status_banner.dart';
 
 import '../../../theme/colors.dart';
@@ -68,15 +70,64 @@ class _MemosPageState extends ConsumerState<MemosPage> {
   bool _retrying = false;
   bool get _tools => widget.kind == MemoPageKind.tools;
 
+  /// 当前可见条目与多选状态：底部操作栏和列表行共用同一份数据。
+  final _selection = AppSelectionController();
+  List<MemoEntry> _visibleEntries = const [];
+
+  /// 页面是否处于业务壳可见状态；隐藏时退出批量选择。
+  bool _visible = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _selection.addListener(_onSelectionChanged);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final visible = TickerMode.valuesOf(context).enabled;
+    if (visible == _visible) return;
+    _visible = visible;
+    if (!visible) _selection.exit();
+  }
+
+  @override
+  void dispose() {
+    _selection
+      ..removeListener(_onSelectionChanged)
+      ..dispose();
+    super.dispose();
+  }
+
+  /// 选择状态变化只驱动页面重建，列表行从控制器读取当前选中项。
+  void _onSelectionChanged() {
+    if (mounted) setState(() {});
+  }
+
   /// 刷新结果只属于发起时的账号与会话，同账号重新登录也会使旧结果失效。
   bool _isRefreshCurrent(String? account, int generation) =>
       mounted &&
       ref.read(currentAccountIdProvider) == account &&
       ref.read(authIdentityGenerationProvider) == generation;
 
-  /// 列表只发起删除确认，目标校验和写入由应用用例处理。
-  Future<void> _delete(MemoEntry entry) async {
-    await confirmMemoEntryDeletion(context, ref, entry, pageId: 'memos');
+  /// 选择模式底部删除入口：确认一次后批量删除当前选中的条目。
+  Future<void> _confirmDeleteSelected() async {
+    final entries = _visibleEntries
+        .where((entry) => _selection.contains(entry.id))
+        .toList(growable: false);
+    if (entries.isEmpty) return;
+    final l = AppLocalizations.of(context);
+    final deleted = await showAppDeleteConfirmation(
+      context,
+      objectLabel: l.memoEntryDeleteObject,
+      count: entries.length,
+      onConfirm: () =>
+          deleteMemoEntries(context, ref, entries, pageId: 'memos'),
+    );
+    if (!mounted || !deleted) return;
+    _selection.exit();
+    showToast(context, l.commonDeletedCount(entries.length));
   }
 
   /// 云目录和本地快照复用同一刷新路径，身份变化后不反馈旧会话结果。
@@ -152,11 +203,14 @@ class _MemosPageState extends ConsumerState<MemosPage> {
     }
   }
 
-  /// 摘要卡片统一承接详情打开和长按删除入口。
+  /// 摘要卡片统一承接详情打开、长按进入选择与选择态切换。
   Widget _entryTile(MemoEntry entry) => MemoEntryTile(
     entry: entry,
+    selectionMode: _selection.active,
+    selected: _selection.contains(entry.id),
+    onSelectionChanged: () => _selection.toggle(entry.id),
     onTap: () => openMemoEntry(context, ref, entry),
-    onLongPress: () => _delete(entry),
+    onLongPress: () => _selection.enter(entry.id),
   );
 
   @override
@@ -167,6 +221,11 @@ class _MemosPageState extends ConsumerState<MemosPage> {
         onRefresh: () => ensureMinimumRefreshDuration(_refresh),
       );
     }
+    // 切换本子后旧选中项不属于新列表，直接退出选择模式。
+    ref.listen(currentMemoBookIdProvider, (previous, next) {
+      if (previous == next) return;
+      _selection.exit();
+    });
     final book = ref.watch(currentMemoBookProvider);
     final content = book.when(
       skipLoadingOnReload: true,
@@ -195,6 +254,12 @@ class _MemosPageState extends ConsumerState<MemosPage> {
           ),
         ],
       ),
+      bottomNavigationBar: _selection.active
+          ? AppSelectionActionBar(
+              controller: _selection,
+              onDelete: _confirmDeleteSelected,
+            )
+          : null,
     );
   }
 
@@ -243,6 +308,8 @@ class _MemosPageState extends ConsumerState<MemosPage> {
   Widget _entriesList(List<MemoEntry> entries, MemoListQuery query) {
     final l = AppLocalizations.of(context);
     try {
+      _visibleEntries = entries;
+      _selection.syncAvailable(entries.map((entry) => entry.id));
       if (entries.isEmpty) {
         return _scrollableContent([
           AppEmpty(text: l.memoNoEntries),

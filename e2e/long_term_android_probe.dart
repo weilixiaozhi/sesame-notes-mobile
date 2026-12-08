@@ -383,16 +383,16 @@ Future<void> _readBenchmarks(
         throw StateError('备忘首屏数据不足');
       }
     },
-    'credential_search': () async {
-      if ((await memos
-                  .watchCredentialEntries(
-                    bookId: androidProbeCredentialBookId,
-                    search: 'synthetic_1@',
-                  )
-                  .first)
-              .length !=
-          1) {
-        throw StateError('凭据字段搜索结果不符');
+    'credential_page': () async {
+      final entries = await memos
+          .watchCredentialEntries(bookId: androidProbeCredentialBookId)
+          .first;
+      if (entries.isEmpty) throw StateError('凭据首屏为空');
+      // 账号卡片按手动顺序展示，新建置顶后仍应是 0..n-1 的连续位置。
+      for (var index = 0; index < entries.length; index++) {
+        if (entries[index].orderKey != index) {
+          throw StateError('凭据手动顺序不符');
+        }
       }
     },
     'transaction_first_20': () async {

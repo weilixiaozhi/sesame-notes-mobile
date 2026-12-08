@@ -226,9 +226,22 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
         () => ref.invalidate(dayEventsProvider),
       ),
       for (final event in days.asData?.value.byDate[dateKey] ?? [])
-        _card(DayEventListItem(event: event, today: today)),
+        _card(
+          DayEventListItem(
+            event: event,
+            today: today,
+            onTap: () => openDayEvent(context, ref, event),
+            onLongPress: () => confirmDeleteDayEvent(context, ref, event),
+          ),
+        ),
       for (final event in days.asData?.value.invalid ?? [])
-        _card(DayInvalidEventTile(event: event)),
+        _card(
+          DayInvalidEventTile(
+            event: event,
+            onTap: () => openDayEvent(context, ref, event),
+            onLongPress: () => confirmDeleteDayEvent(context, ref, event),
+          ),
+        ),
       _status(notes, l.calendarNote, () => ref.invalidate(memoEntriesProvider)),
       for (final note in (notes.asData?.value ?? []).take(_memoLimit))
         _memo(note),

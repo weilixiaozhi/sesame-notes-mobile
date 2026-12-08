@@ -10,27 +10,10 @@ import UIKit
   private var clockChannel: FlutterEventChannel?
   private let clockHandler = ClockStreamHandler()
   private var deviceMetadataChannel: FlutterMethodChannel?
-  private var memoNameOrderChannel: FlutterMethodChannel?
 
   /// 在隐式引擎就绪后注册系统网络接口通知。
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
-    memoNameOrderChannel = FlutterMethodChannel(
-      name: "com.sesame_notes.memo_name_order",
-      binaryMessenger: engineBridge.applicationRegistrar.messenger()
-    )
-    memoNameOrderChannel?.setMethodCallHandler { call, result in
-      guard call.method == "sortNames" else {
-        result(FlutterMethodNotImplemented)
-        return
-      }
-      do {
-        result(try Self.sortMemoNames(call.arguments))
-      } catch {
-        NSLog("卡片名称排序失败：%@", String(describing: type(of: error)))
-        result(FlutterError(code: "MEMO_NAME_ORDER_FAILED", message: "卡片名称排序失败，请重试", details: nil))
-      }
-    }
     deviceMetadataChannel = FlutterMethodChannel(
       name: "com.sesame_notes.device_metadata",
       binaryMessenger: engineBridge.applicationRegistrar.messenger()
@@ -84,20 +67,6 @@ import UIKit
   deinit {
     networkMonitor?.cancel()
     deviceMetadataChannel?.setMethodCallHandler(nil)
-    memoNameOrderChannel?.setMethodCallHandler(nil)
-  }
-
-  /// 使用固定中文和自然数字规则，等价名称按身份稳定排列。
-  private static func sortMemoNames(_ arguments: Any?) throws -> [String] {
-    guard let entries = arguments as? [[String: String]],
-          entries.allSatisfy({ $0["id"] != nil && $0["title"] != nil }) else {
-      throw NSError(domain: "MemoNameOrder", code: 1)
-    }
-    let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive, .widthInsensitive, .numeric]
-    return entries.sorted { left, right in
-      let order = left["title"]!.compare(right["title"]!, options: options, locale: Locale(identifier: "zh_CN"))
-      return order == .orderedSame ? left["id"]! < right["id"]! : order == .orderedAscending
-    }.map { $0["id"]! }
   }
 
   /// 机型标识由系统 uname 返回，不猜测营销名称，不读取设备唯一标识或用户设备名。
