@@ -6,13 +6,19 @@
 /// - 服务层（AcceptanceDataSeeder）只负责纯数据生成。
 library;
 
+import 'dart:ui';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import 'package:sesame_notes/infrastructure/api/api_client_provider.dart';
 import 'package:sesame_notes/core/logging/logger_service.dart';
 import 'package:sesame_notes/data/db.dart';
+import 'package:sesame_notes/data/models/app_mode.dart';
+import 'package:sesame_notes/l10n/app_localizations.dart';
 import 'package:sesame_notes/shared/providers/database_providers.dart';
+import 'package:sesame_notes/shared/providers/default_book_actions_provider.dart';
+import 'package:sesame_notes/shared/providers/language_provider.dart';
 import 'package:sesame_notes/shared/providers/ledger_selection_providers.dart';
 import 'package:sesame_notes/shared/providers/local_self_id_providers.dart';
 import 'package:sesame_notes/shared/providers/read_provider_future.dart';
@@ -24,6 +30,7 @@ import 'package:sesame_notes/shared/providers/account_state_provider.dart';
 import 'package:sesame_notes/shared/providers/memo_repository_provider.dart';
 import 'package:sesame_notes/features/memos/application/memo_providers.dart';
 import 'package:sesame_notes/shared/providers/fitness_repository_provider.dart';
+import 'package:sesame_notes/shared/providers/fitness_space_provider.dart';
 import 'package:sesame_notes/diagnostics/data/acceptance_fitness_seeder.dart';
 
 /// 验收数据填充器（仅 debug 入口使用）。
@@ -43,11 +50,42 @@ class AcceptanceDataActions {
   final Ref _ref;
 
   /// 填充健身场景，是否暂停由调用方显式指定。
-  Future<void> seedAcceptanceFitness({bool paused = false}) =>
-      fillAcceptanceFitness(
-        _ref.read(fitnessRepositoryProvider),
-        paused: paused,
+  ///
+  /// 填充前先确保存在可写入的健身空间：全新安装时业务还没有创建任何空间，
+  /// 仓储会因空间不存在而失败，这里按首条数据入口的默认本策略补建并选中。
+  Future<void> seedAcceptanceFitness({bool paused = false}) async {
+    await _ensureFitnessSpace();
+    await fillAcceptanceFitness(
+      _ref.read(fitnessRepositoryProvider),
+      paused: paused,
+    );
+  }
+
+  /// 当前没有选中健身空间时创建默认空间，已有时保持用户选择不变。
+  Future<void> _ensureFitnessSpace() async {
+    try {
+      final currentId = await readProviderFutureFromRef(
+        _ref,
+        currentFitnessSpaceIdProvider.future,
       );
+      if (currentId == null) {
+        final localizations = lookupAppLocalizations(
+          _ref.read(languageProvider) ?? PlatformDispatcher.instance.locale,
+        );
+        await _ref
+            .read(defaultBookProvisionerProvider)
+            .ensureDefault(AppMode.fitness, localizations);
+        // 建本后选择会异步写回，等待当前空间就绪再按最新选择装配仓储。
+        await readProviderFutureFromRef(
+          _ref,
+          currentFitnessSpaceIdProvider.future,
+        );
+      }
+    } catch (error, stackTrace) {
+      logger.error('AcceptanceSeed', '准备健身空间失败', error, stackTrace);
+      rethrow;
+    }
+  }
 
   /// 纪念日本创建与填充独立；未登录的云端创建不产生本地数据。
   Future<String?> seedAcceptanceDayBook({required bool cloud}) async {
