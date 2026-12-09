@@ -36,6 +36,8 @@ import 'package:sesame_notes/features/ledgers/application/member_directory_provi
 import 'package:sesame_notes/theme/dimens.dart';
 import 'package:sesame_notes/theme/typography.dart';
 import 'package:sesame_notes/l10n/app_localizations.dart';
+import 'package:sesame_notes/shared/widgets/app_selection.dart'
+    show exitActiveSelections;
 import 'package:sesame_notes/shared/widgets/widgets.dart';
 import 'package:sesame_notes/features/auth/application/app_lock_service.dart';
 import 'package:sesame_notes/core/logging/logger_service.dart';
@@ -54,13 +56,22 @@ import 'package:sesame_notes/features/fitness/presentation/fitness_plans_page.da
 import 'domain_header.dart';
 import 'package:sesame_notes/diagnostics/presentation/acceptance_seed_dialog.dart';
 
-/// 返回键先回当前业务首页，再由双击返回确认退出。
-enum ShellBackAction { toDomainHomeTab, confirmExit }
+/// 返回键动作：先退出进行中的列表选择，再回业务首页，最后由双击确认退出。
+enum ShellBackAction { exitSelection, toDomainHomeTab, confirmExit }
 
 /// 各业务域地位相同，返回操作不会隐式跳到另一个业务域。
-ShellBackAction resolveShellBackAction({required int tabIndex}) => tabIndex == 0
-    ? ShellBackAction.confirmExit
-    : ShellBackAction.toDomainHomeTab;
+///
+/// 列表处于复选态时返回手势只退出复选，不切换页面也不触发退出确认；
+/// 其余情况沿用原有规则：首页双击退出，其它页签回业务首页。
+ShellBackAction resolveShellBackAction({
+  required int tabIndex,
+  bool selectionActive = false,
+}) {
+  if (selectionActive) return ShellBackAction.exitSelection;
+  return tabIndex == 0
+      ? ShellBackAction.confirmExit
+      : ShellBackAction.toDomainHomeTab;
+}
 
 /// 四个业务入口常驻底栏，页头承接当前本、域内导航和全局页面。
 class SesameNotesApp extends ConsumerStatefulWidget {
@@ -448,12 +459,20 @@ class _SesameNotesAppState extends ConsumerState<SesameNotesApp>
       canPop: false,
       onPopInvokedWithResult: (didPop, result) {
         if (didPop) return;
+        final backAction = resolveShellBackAction(
+          tabIndex: idx,
+          selectionActive: appSelectionModeCount.value > 0,
+        );
+        // 复选态下返回手势只退出选择，不切页也不进入退出确认。
+        if (backAction == ShellBackAction.exitSelection) {
+          exitActiveSelections();
+          return;
+        }
         if (shared) {
           _selectTab(_domainTabs[ref.read(currentModeProvider)] ?? 0);
           return;
         }
-        if (resolveShellBackAction(tabIndex: idx) ==
-            ShellBackAction.toDomainHomeTab) {
+        if (backAction == ShellBackAction.toDomainHomeTab) {
           _selectTab(0);
           return;
         }
