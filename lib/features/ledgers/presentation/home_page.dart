@@ -285,44 +285,45 @@ class _HomePageState extends ConsumerState<HomePage> {
     final l10n = AppLocalizations.of(context);
     final now = DateTime.now();
     final current = month.year == now.year && month.month == now.month;
+    // 交易列表外层使用 p16 边距；标题行补足到 domainPageInset，
+    // 并与统计页标题共用 p8 顶部留白，保证三处「年月 + 箭头」位置一致。
+    const headerInset = AppDimens.domainPageInset - AppDimens.p16;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  key: const ValueKey('home-month-picker'),
-                  onPressed: _onTapDateHeader,
-                  label: Text(monthYearLabel(context, month.month, month.year)),
-                  icon: const Icon(
-                    AppIcons.chevronDown,
-                    size: AppDimens.icon16,
-                  ),
-                  iconAlignment: IconAlignment.end,
-                  style: TextButton.styleFrom(
-                    foregroundColor: AppTokens.textPrimary(context),
-                    textStyle: AppTextTokens.strongTitle(context),
-                    padding: EdgeInsets.zero,
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            headerInset,
+            AppDimens.p8,
+            headerInset,
+            0,
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: AppPeriodTitleButton(
+                    key: const ValueKey('home-month-picker'),
+                    label: monthYearLabel(context, month.month, month.year),
+                    onPressed: _onTapDateHeader,
                   ),
                 ),
               ),
-            ),
-            if (!current)
-              TextButton(
-                onPressed: _backToCurrentMonth,
-                child: Text(l10n.homeBackToCurrentMonth),
-              ),
-            // 分摊统计入口仅对开启分摊的账本展示，与账期操作同排。
-            if (ledger?.aaEnabled == true)
-              TextButton.icon(
-                onPressed: () => _openAaStatistics(ledger!.id),
-                icon: const Icon(AppIcons.pieChart, size: AppDimens.icon16),
-                label: Text(l10n.ledgerAaStatisticsEntry),
-              ),
-          ],
+              if (!current)
+                AppPeriodHeaderAction(
+                  label: l10n.homeBackToCurrentMonth,
+                  onPressed: _backToCurrentMonth,
+                ),
+              // 分摊统计入口仅对开启分摊的账本展示，与账期操作同排。
+              if (ledger?.aaEnabled == true)
+                AppPeriodHeaderAction(
+                  label: l10n.ledgerAaStatisticsEntry,
+                  icon: AppIcons.pieChart,
+                  onPressed: () => _openAaStatistics(ledger!.id),
+                ),
+            ],
+          ),
         ),
         _HeaderSummary(month: month),
         const SizedBox(height: AppDimens.p20),

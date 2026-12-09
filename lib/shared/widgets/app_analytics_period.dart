@@ -13,6 +13,105 @@ import 'wheel_date_picker.dart';
 import 'toast.dart';
 import 'package:sesame_notes/core/logging/logger_service.dart';
 
+/// 业务页左上角「年月标题 + 下拉箭头」的统一入口。
+///
+/// 记账明细页与两类统计页共用同一套字号、箭头颜色、间距和点击热区，
+/// 避免各页自行拼装 TextButton 导致位置与配色不一致。
+class AppPeriodTitleButton extends StatelessWidget {
+  /// 标题由业务按当前周期生成；[onPressed] 为空时只读展示且隐藏下拉箭头。
+  const AppPeriodTitleButton({
+    super.key,
+    required this.label,
+    required this.onPressed,
+  });
+
+  final String label;
+  final VoidCallback? onPressed;
+
+  /// 标题与箭头统一使用主文字色，长标题只缩放不换行。
+  @override
+  Widget build(BuildContext context) {
+    return TextButton(
+      onPressed: onPressed,
+      style: TextButton.styleFrom(
+        padding: EdgeInsets.zero,
+        minimumSize: const Size(0, AppDimens.p36),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        alignment: Alignment.centerLeft,
+        // 按钮前景色同时决定箭头颜色，保证箭头与标题同色。
+        foregroundColor: AppTokens.textPrimary(context),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Flexible(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                label,
+                maxLines: 1,
+                softWrap: false,
+                style: AppTextTokens.strongTitle(context),
+              ),
+            ),
+          ),
+          // 无数据或不可选择时只展示标题，不渲染下拉箭头。
+          if (onPressed != null) ...[
+            const SizedBox(width: AppDimens.p4),
+            const Icon(AppIcons.chevronDown, size: AppDimens.icon16),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// 周期标题行右侧的文字操作。
+///
+/// 记账明细与两类统计页共用 36 高度、紧凑左右留白和缩放策略，
+/// 标题行不会因右侧操作出现与否改变行高，年月标题位置始终一致。
+class AppPeriodHeaderAction extends StatelessWidget {
+  /// [icon] 为空时只展示文字，长标签按可用宽度缩放且不换行。
+  const AppPeriodHeaderAction({
+    super.key,
+    required this.label,
+    required this.onPressed,
+    this.icon,
+  });
+
+  final String label;
+  final VoidCallback? onPressed;
+  final IconData? icon;
+
+  /// 文字与可选前置图标统一样式，点击热区与标题按钮保持同高。
+  @override
+  Widget build(BuildContext context) {
+    return TextButton(
+      onPressed: onPressed,
+      style: TextButton.styleFrom(
+        padding: const EdgeInsets.symmetric(horizontal: AppDimens.p8),
+        minimumSize: const Size(0, AppDimens.p36),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.centerRight,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (icon != null) ...[
+              Icon(icon, size: AppDimens.icon16),
+              const SizedBox(width: AppDimens.p4),
+            ],
+            Text(label, maxLines: 1, softWrap: false),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// 账本和健身统计共用周期标题、滚轮选择与子周期栏，业务只提供日期和数据范围。
 class AppAnalyticsPeriodHeader extends StatelessWidget {
   /// 日期标题、回到本期和子周期使用统一布局，周期切换由底部入口承接。
@@ -102,39 +201,10 @@ class AppAnalyticsPeriodHeader extends StatelessWidget {
               Expanded(
                 child: Align(
                   alignment: Alignment.centerLeft,
-                  child: TextButton(
+                  child: AppPeriodTitleButton(
                     key: const ValueKey('analytics_date_action'),
-                    style: TextButton.styleFrom(
-                      padding: EdgeInsets.zero,
-                      minimumSize: const Size(0, AppDimens.p36),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      alignment: Alignment.centerLeft,
-                    ),
+                    label: title,
                     onPressed: hasData ? () => _pickDate(context) : null,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Flexible(
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            alignment: Alignment.centerLeft,
-                            child: Text(
-                              title,
-                              maxLines: 1,
-                              softWrap: false,
-                              style: AppTextTokens.strongTitle(context),
-                            ),
-                          ),
-                        ),
-                        if (hasData) ...[
-                          const SizedBox(width: AppDimens.p4),
-                          const Icon(
-                            AppIcons.chevronDown,
-                            size: AppDimens.icon16,
-                          ),
-                        ],
-                      ],
-                    ),
                   ),
                 ),
               ),
@@ -143,20 +213,9 @@ class AppAnalyticsPeriodHeader extends StatelessWidget {
                 Flexible(
                   child: Align(
                     alignment: Alignment.centerRight,
-                    child: TextButton(
-                      style: TextButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: AppDimens.p8,
-                        ),
-                        minimumSize: const Size(0, AppDimens.p36),
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      ),
+                    child: AppPeriodHeaderAction(
+                      label: currentLabel,
                       onPressed: onCurrent,
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: Alignment.centerRight,
-                        child: Text(currentLabel, maxLines: 1, softWrap: false),
-                      ),
                     ),
                   ),
                 ),
