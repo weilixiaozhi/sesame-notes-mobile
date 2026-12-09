@@ -117,6 +117,25 @@ void main() {
     expect(backs, 1);
   });
 
+  testWidgets('编辑态顶栏返回只回调页面，是否退出备忘录由页面决定', (tester) async {
+    var backs = 0;
+    await _pumpHeader(
+      tester,
+      MemoDetailHeader(
+        editing: true,
+        controller: _controller(),
+        onBack: () => backs++,
+        onSave: () {},
+      ),
+    );
+
+    await tester.tap(find.byTooltip('返回'));
+    expect(backs, 1);
+    // 顶栏只发出返回意图，编辑态仍显示撤销重做与保存，不自行切换模式。
+    expect(find.byType(MemoHistoryButtons), findsOneWidget);
+    expect(find.text('保存'), findsOneWidget);
+  });
+
   testWidgets('没有导出与菜单入口时只保留返回按钮', (tester) async {
     await _pumpHeader(
       tester,

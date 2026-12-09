@@ -7,6 +7,9 @@ import 'package:sesame_notes/l10n/app_localizations.dart';
 import 'package:sesame_notes/shared/widgets/app_sheet.dart';
 import 'package:sesame_notes/theme/app_theme.dart';
 
+/// 面板由页面底部固定高度承载，测试宿主给出与真实页面一致的受限高度。
+const double _panelHeight = 320;
+
 /// 单行正文的选区覆盖文字本身，段落属性通过行样式读取。
 QuillController _controller([String text = '格式正文']) {
   final controller = QuillController(
@@ -17,17 +20,18 @@ QuillController _controller([String text = '格式正文']) {
   return controller;
 }
 
-/// 选区样式；弹层的选中态与操作结果都从这里断言。
+/// 选区样式；面板的选中态与操作结果都从这里断言。
 Map<String, dynamic> _attributes(QuillController controller) =>
     controller.getSelectionStyle().attributes;
 
-/// 从页面按钮打开真实格式弹层，验证四行排版与写回正文的属性。
-Future<void> _pumpSheet(
+/// 把页内格式面板直接挂在宿主里渲染，不经过任何路由。
+Future<void> _pumpPanel(
   WidgetTester tester,
   QuillController controller, {
   Size size = const Size(360, 800),
   double pixelRatio = 1,
   double textScale = 1,
+  VoidCallback? onClose,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = pixelRatio;
@@ -46,23 +50,31 @@ Future<void> _pumpSheet(
         child: child!,
       ),
       home: Scaffold(
-        body: Builder(
-          builder: (context) => TextButton(
-            onPressed: () =>
-                showMemoFormatSheet(context, controller: controller),
-            child: const Text('打开格式'),
-          ),
+        body: Column(
+          children: [
+            const Spacer(),
+            SizedBox(
+              height: _panelHeight,
+              child: MemoFormatPanel(
+                controller: controller,
+                onClose: onClose ?? () {},
+              ),
+            ),
+          ],
         ),
       ),
     ),
   );
-  await tester.tap(find.text('打开格式'));
   await tester.pumpAndSettle();
 }
 
+/// 当前导航栈没有被面板打开新路由。
+bool _routePushed(WidgetTester tester) =>
+    tester.state<NavigatorState>(find.byType(Navigator)).canPop();
+
 void main() {
-  testWidgets('格式弹层按四行提供文字样式、行内、块级与对齐入口', (tester) async {
-    await _pumpSheet(tester, _controller());
+  testWidgets('格式面板按四行提供文字样式、行内、块级与对齐入口', (tester) async {
+    await _pumpPanel(tester, _controller());
 
     expect(find.text('格式'), findsOneWidget);
     // 第一行：文字样式四选一，不含截图里我们没有的注释。
@@ -82,13 +94,14 @@ void main() {
     for (final entry in ['左对齐', '居中', '右对齐', '两端对齐', '字号', '文字颜色']) {
       expect(find.byTooltip(entry), findsOneWidget, reason: entry);
     }
-    // 清除格式保留在标题行右侧。
+    // 清除格式保留在标题行右侧，关闭图标退出整个面板。
     expect(find.byTooltip('清除格式'), findsOneWidget);
+    expect(find.byTooltip('关闭'), findsOneWidget);
   });
 
-  testWidgets('点击文字样式写入标题层级，点正文可取消', (tester) async {
+  testWidgets('点击文字样式写入标题层级，点正文可取消并保持面板展开', (tester) async {
     final controller = _controller();
-    await _pumpSheet(tester, controller);
+    await _pumpPanel(tester, controller);
 
     await tester.tap(find.text('标题'));
     await tester.pumpAndSettle();
@@ -97,11 +110,16 @@ void main() {
     await tester.tap(find.text('正文'));
     await tester.pumpAndSettle();
     expect(_attributes(controller).containsKey(Attribute.header.key), isFalse);
+
+    // 每次操作都直接写回正文，面板不关闭也不打开新路由。
+    expect(find.text('格式'), findsOneWidget);
+    expect(_routePushed(tester), isFalse);
+    expect(find.byType(AppSheet), findsNothing);
   });
 
   testWidgets('行内格式、列表、对齐与缩进按钮写回选区', (tester) async {
     final controller = _controller();
-    await _pumpSheet(tester, controller);
+    await _pumpPanel(tester, controller);
 
     await tester.tap(find.byTooltip('加粗'));
     await tester.pumpAndSettle();
@@ -120,33 +138,43 @@ void main() {
     expect(_attributes(controller)[Attribute.indent.key]?.value, 1);
   });
 
-  testWidgets('字号入口打开二级弹层并写回所选字号', (tester) async {
+  testWidgets('字号入口在面板内切换子视图并写回所选字号', (tester) async {
     final controller = _controller();
-    await _pumpSheet(tester, controller);
+    await _pumpPanel(tester, controller);
 
     await tester.tap(find.byTooltip('字号'));
     await tester.pumpAndSettle();
 
-    // 二级弹层保留默认项与固定字号枚举。
+    // 子视图就地替换面板内容，不推新路由，也不出现弹层遮罩。
     expect(find.text('默认'), findsOneWidget);
+    expect(find.byType(AppSheet), findsNothing);
+    expect(_routePushed(tester), isFalse);
+
     await tester.tap(find.text('18'));
     await tester.pumpAndSettle();
     expect(_attributes(controller)[Attribute.size.key]?.value, '18');
-    // 二级弹层不关闭外层格式弹层。
-    expect(find.text('格式'), findsOneWidget);
+    // 子视图保持，便于连续调整字号。
+    expect(find.text('默认'), findsOneWidget);
+
+    // 返回箭头回到主格式面板。
+    await tester.tap(find.byTooltip('返回'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('清除格式'), findsOneWidget);
+    expect(_routePushed(tester), isFalse);
   });
 
   testWidgets('颜色入口展示色板并写回文字颜色与高亮', (tester) async {
     final controller = _controller();
-    await _pumpSheet(tester, controller);
+    await _pumpPanel(tester, controller);
 
     await tester.tap(find.byTooltip('文字颜色'));
     await tester.pumpAndSettle();
 
-    // 分组标题与默认项只在二级弹层出现。
+    // 分组标题与默认项只在颜色子视图出现。
     expect(find.text('高亮'), findsOneWidget);
     expect(find.text('默认颜色'), findsOneWidget);
     expect(find.text('无高亮'), findsOneWidget);
+    expect(_routePushed(tester), isFalse);
 
     await tester.tap(_swatch('#D93025'));
     await tester.pumpAndSettle();
@@ -159,11 +187,16 @@ void main() {
     await tester.tap(find.text('默认颜色'));
     await tester.pumpAndSettle();
     expect(_attributes(controller).containsKey(Attribute.color.key), isFalse);
+
+    // 子视图的返回箭头同样回到主面板。
+    await tester.tap(find.byTooltip('返回'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('清除格式'), findsOneWidget);
   });
 
   testWidgets('清除格式移除受支持属性', (tester) async {
     final controller = _controller();
-    await _pumpSheet(tester, controller);
+    await _pumpPanel(tester, controller);
 
     await tester.tap(find.byTooltip('加粗'));
     await tester.tap(find.text('标题'));
@@ -180,7 +213,7 @@ void main() {
   });
 
   testWidgets('选中文本时链接入口打开链接弹窗', (tester) async {
-    await _pumpSheet(tester, _controller());
+    await _pumpPanel(tester, _controller());
 
     await tester.tap(find.byTooltip('链接'));
     await tester.pumpAndSettle();
@@ -188,24 +221,31 @@ void main() {
     expect(find.text('链接地址'), findsOneWidget);
   });
 
-  testWidgets('格式弹层高度固定为屏高的 38% 且不滚动', (tester) async {
-    await _pumpSheet(tester, _controller());
+  testWidgets('标题行关闭图标只回调关闭入口', (tester) async {
+    var closes = 0;
+    await _pumpPanel(tester, _controller(), onClose: () => closes++);
 
-    // 360x800 下弹层高约 304，四行内容完整可见，无需滚动。
-    expect(tester.getSize(find.byType(AppSheet)).height, closeTo(304, 1));
+    await tester.tap(find.byTooltip('关闭'));
+    expect(closes, 1);
+  });
+
+  testWidgets('格式面板填满宿主给定高度且不滚动页面', (tester) async {
+    await _pumpPanel(tester, _controller());
+
+    expect(tester.getSize(find.byType(MemoFormatPanel)).height, _panelHeight);
     expect(tester.getBottomLeft(find.byTooltip('文字颜色')).dy, lessThan(800));
     expect(tester.takeException(), isNull);
   });
 
   testWidgets('文字放大到 1.6 倍时不溢出', (tester) async {
-    await _pumpSheet(tester, _controller(), textScale: 1.6);
+    await _pumpPanel(tester, _controller(), textScale: 1.6);
 
     expect(tester.takeException(), isNull);
-    expect(find.byType(AppSheet), findsOneWidget);
+    expect(find.text('格式'), findsOneWidget);
   });
 
-  testWidgets('窄屏与 578x1280 比例下均正常渲染', (tester) async {
-    await _pumpSheet(
+  testWidgets('578x1280 比例下正常渲染', (tester) async {
+    await _pumpPanel(
       tester,
       _controller(),
       size: const Size(578, 1280),

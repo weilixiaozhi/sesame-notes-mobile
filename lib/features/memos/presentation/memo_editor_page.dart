@@ -45,9 +45,7 @@ import 'memo_editor_input_mode.dart';
 import 'memo_editor_surface.dart';
 import 'memo_entry_actions.dart';
 import 'memo_export_sheet.dart';
-import 'memo_format_sheet.dart';
 import 'memo_image_embed.dart';
-import 'memo_insert_sheet.dart';
 import 'memo_search_controller.dart';
 import 'memo_search_overlay.dart';
 import 'widgets/memo_detail_header.dart';
@@ -124,8 +122,17 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
   /// 编辑态键盘与弹层状态；决定用户收起键盘时是否退出编辑。
   final _inputMode = MemoEditorInputMode();
 
+  /// 当前页内常驻编辑面板；null 表示编辑态渲染底部胶囊。
+  MemoEditingPanelKind? _editingPanel;
+
+  /// 页内面板是否打开：打开期间正文点击只更新光标、不请求键盘。
+  bool get _editingPanelOpen => _editingPanel != null;
+
   /// 弹层关闭后请求正文重新聚焦的通道。
   final _focusRequest = MemoEditorFocusRequest();
+
+  /// 面板期间点击正文后请求收起旧选区工具条的通道。
+  final _toolbarDismiss = MemoEditorToolbarDismissRequest();
 
   /// 查找跳转时请求正文滚动到命中的通道。
   final _searchReveal = MemoEditorRevealRequest();
@@ -177,7 +184,7 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
     final route = ModalRoute.of(context);
     if (route == null) return;
     _closingForAccountChange = true;
-    // 编辑页可能压着日期选择器/格式弹层，先关到编辑页自身，再关闭编辑页。
+    // 编辑页可能压着图片操作等弹层，先关到编辑页自身，再关闭编辑页。
     final navigator = Navigator.of(context);
     _leave = true;
     navigator.popUntil((current) => current == route || current.isFirst);
@@ -285,6 +292,9 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
     _changes = _quill.document.changes.listen((_) {
       _restoreBlankTitle();
       _changed();
+      // 面板期间键盘抑制会跳过 Quill 自身的正文重建，格式写回后由页面
+      // 重建正文，保证加粗、字号等效果立即呈现在页面上。
+      if (mounted && _editingPanelOpen) setState(() {});
     });
     ref.listenManual(authIdentityGenerationProvider, (_, _) {
       if (!mounted) return;
@@ -591,6 +601,8 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
   ) async {
     final index = memoImageEmbedIndex(controller.document, node);
     if (index == null) return;
+    // 图片操作会打开带遮罩的弹层，先收起页内面板，避免弹层关闭后恢复键盘。
+    _closeEditingPanel();
     final l = AppLocalizations.of(context);
     final action = await _runOverlay(
       () => showAppSheet<({_MemoImageAction kind, int? percent})>(
@@ -889,6 +901,8 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
     _exiting = true;
     try {
       if (!await _save(explicit: explicit) || !mounted) return;
+      // 退出编辑时一并收起页内面板，恢复正文默认的键盘请求行为。
+      _closeEditingPanel();
       _inputMode.setEditing(false);
       FocusScope.of(context).unfocus();
       setState(() {
@@ -922,27 +936,31 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
     }
   }
 
-  /// 查看态的点击只负责定位和切换模式，键盘由编辑实例完成布局后唤起。
+  /// 正文点击：只读态进入编辑；编辑态在页内面板打开时只更新光标位置。
+  ///
+  /// 面板打开期间消费此次点击，阻止 Quill 默认的选区处理与键盘请求，
+  /// 用户可以在保持面板的同时把格式作用到点击所在的行。
   bool _beginEditing(
     TapUpDetails details,
     TextPosition Function(Offset) positionForOffset,
   ) {
-    if (!_readOnly) return false;
+    // 编辑态且没有面板时交回 Quill 默认点击链路，正常定位并唤起键盘。
+    if (!_readOnly && !_editingPanelOpen) return false;
     // 查找浮层打开时点击正文只用于查看，不切换到编辑态。
     if (_search.active) return true;
     if (!_identityValid || _busy) return true;
     try {
       final position = positionForOffset(details.globalPosition);
-      final ignoreFocus = _quill.ignoreFocusOnTextChange;
-      try {
-        // 命中位置来自切换前的正文布局，更新选区时不向只读实例请求键盘。
-        _quill.ignoreFocusOnTextChange = true;
-        _quill.updateSelection(
-          TextSelection.fromPosition(position),
-          ChangeSource.local,
-        );
-      } finally {
-        _quill.ignoreFocusOnTextChange = ignoreFocus;
+      final panelOpen = _editingPanelOpen;
+      // 面板期间保持正文焦点与光标，只把选区移到点击位置。
+      _updateSelectionWithoutKeyboard(position);
+      if (panelOpen) {
+        // ignoreFocusOnTextChange 抑制了 Quill 自身的重建与选区浮层刷新，
+        // 这里主动收起旧工具条并由页面重建正文，让光标按新位置重绘；
+        // 重建期间键盘抑制开关保持 true，不会因此弹出键盘。
+        _toolbarDismiss.dismiss();
+        setState(() {});
+        return true;
       }
       setState(() {
         _readOnly = false;
@@ -963,7 +981,102 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
     return true;
   }
 
+  /// 移动正文选区但不触发键盘请求；面板期间与只读切编辑共用这一入口。
+  void _updateSelectionWithoutKeyboard(TextPosition position) {
+    final ignoreFocus = _quill.ignoreFocusOnTextChange;
+    try {
+      _quill.ignoreFocusOnTextChange = true;
+      _quill.updateSelection(
+        TextSelection.fromPosition(position),
+        ChangeSource.local,
+      );
+    } finally {
+      _quill.ignoreFocusOnTextChange = ignoreFocus;
+    }
+  }
+
+  /// 打开页内常驻编辑面板：保持正文焦点，只收起软键盘，不请求键盘。
+  void _openEditingPanel(MemoEditingPanelKind kind) {
+    if (_deleted || _readOnly || _busy || !_identityValid) return;
+    // 同一面板重复点击不重复计数遮挡层。
+    if (_editingPanel == kind) return;
+    final opening = !_editingPanelOpen;
+    var overlayBegun = false;
+    try {
+      if (opening) {
+        // 面板打开期间单独记为遮挡层：隐藏键盘不会被判定为用户收起键盘。
+        _inputMode.beginOverlay();
+        overlayBegun = true;
+        // 格式与添加写回正文时 Quill 不自动请求键盘，这是“每次操作后弹键盘”的根因。
+        _quill.ignoreFocusOnTextChange = true;
+        // 面板占据底部区域，先收起打开面板前遗留的选区工具条。
+        _toolbarDismiss.dismiss();
+        _hideSoftKeyboard();
+      }
+      setState(() => _editingPanel = kind);
+    } catch (error, stackTrace) {
+      // 打开失败时回滚遮挡层与键盘抑制状态，保持编辑器可正常输入。
+      if (overlayBegun) {
+        _quill.ignoreFocusOnTextChange = false;
+        _inputMode.endOverlay();
+      }
+      logger.error(
+        'MemoEditor',
+        '打开备忘录编辑面板失败',
+        safeErrorSummary(error),
+        stackTrace,
+      );
+      _showEditError();
+    }
+  }
+
+  /// 关闭页内编辑面板：恢复正文默认键盘行为，不主动拉起键盘。
+  void _closeEditingPanel() {
+    if (!_editingPanelOpen) return;
+    try {
+      _quill.ignoreFocusOnTextChange = false;
+      _inputMode.endOverlay();
+      setState(() => _editingPanel = null);
+    } catch (error, stackTrace) {
+      logger.error(
+        'MemoEditor',
+        '关闭备忘录编辑面板失败',
+        safeErrorSummary(error),
+        stackTrace,
+      );
+      _showEditError();
+    }
+  }
+
+  /// 主动收起系统软键盘但保留正文焦点，让光标继续可见。
+  void _hideSoftKeyboard() {
+    try {
+      unawaited(
+        SystemChannels.textInput
+            .invokeMethod<void>('TextInput.hide')
+            .catchError((Object error, StackTrace stackTrace) {
+              logger.error(
+                'MemoEditor',
+                '收起备忘录软键盘失败',
+                safeErrorSummary(error),
+                stackTrace,
+              );
+            }),
+      );
+    } catch (error, stackTrace) {
+      logger.error(
+        'MemoEditor',
+        '收起备忘录软键盘失败',
+        safeErrorSummary(error),
+        stackTrace,
+      );
+    }
+  }
+
+  /// 右上角返回：无论只读还是编辑，先保存草稿再退出当前备忘录。
   Future<void> _back() async {
+    // 返回上级页面时先收起页内面板，避免遮挡层状态残留到离开流程。
+    _closeEditingPanel();
     if (!await _prepareLeave()) return;
     if (mounted) {
       setState(() => _leave = true);
@@ -1018,6 +1131,7 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
     WidgetsBinding.instance.removeObserver(this);
     _changes?.cancel();
     _focusRequest.dispose();
+    _toolbarDismiss.dispose();
     _search.removeListener(_searchChanged);
     _search.dispose();
     _searchReveal.dispose();
@@ -1039,6 +1153,8 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
     ref.watch(authIdentityGenerationProvider);
     final valid = _identityValid;
     final editing = valid && !_readOnly;
+    // 面板只在编辑态生效；退出编辑时状态已清理，这里再按编辑态收敛一次。
+    final panel = editing ? _editingPanel : null;
     // 查找只在只读态可用；浮层打开期间顶栏与底部胶囊换成查找 UI。
     final searching = valid && !editing && _search.active;
     final status = _saveFailed ? l.memoSaveFailed : '';
@@ -1074,6 +1190,9 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
         // 查找浮层优先消费返回事件：只关闭查找，不离开页面也不进入编辑。
         if (searching) {
           _closeSearch();
+        } else if (panel != null) {
+          // 面板打开时返回键只收起面板，保持编辑态与键盘收起状态。
+          _closeEditingPanel();
         } else if (editing) {
           // 编辑态返回只退出编辑，不离开页面；只读态按离开守卫返回列表。
           unawaited(_exitEditing(explicit: false));
@@ -1094,9 +1213,8 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
               MemoDetailHeader(
                 editing: editing,
                 controller: _quill,
-                onBack: editing
-                    ? () => unawaited(_exitEditing(explicit: false))
-                    : () => unawaited(_back()),
+                // 左上角返回在只读与编辑态都保存草稿后退出当前备忘录。
+                onBack: () => unawaited(_back()),
                 onExport: valid && _entry != null && !editing
                     ? () => unawaited(_export())
                     : null,
@@ -1120,6 +1238,7 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
                         readOnly: _readOnly,
                         focusRequest: _focusRequest,
                         revealRequest: _searchReveal,
+                        toolbarDismissRequest: _toolbarDismiss,
                         contextMenuBuilder: _selectionMenu,
                         onTapUp: _beginEditing,
                         onEditError: _showEditError,
@@ -1132,14 +1251,23 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
             if (valid && editing && _saveFailed) _saveFailedHint(status),
             if (valid && editing)
               TextFieldTapRegion(
-                child: MemoEditingBottomBar(
-                  onFormat: () => unawaited(_showFormatSheet()),
-                  onInsertImage: () => unawaited(_insertImage()),
-                  onAdd: () => unawaited(_showAddSheet()),
-                  onPasteImage: _pendingImageValue == null
-                      ? null
-                      : _pastePendingImage,
-                ),
+                // 面板与底栏都保留正文焦点，点击它们不收起正文的输入样式。
+                child: panel != null
+                    ? MemoEditingPanel(
+                        kind: panel,
+                        controller: _quill,
+                        onClose: _closeEditingPanel,
+                      )
+                    : MemoEditingBottomBar(
+                        onFormat: () =>
+                            _openEditingPanel(MemoEditingPanelKind.format),
+                        onInsertImage: () => unawaited(_insertImage()),
+                        onAdd: () =>
+                            _openEditingPanel(MemoEditingPanelKind.add),
+                        onPasteImage: _pendingImageValue == null
+                            ? null
+                            : _pastePendingImage,
+                      ),
               )
             else if (searching)
               TextFieldTapRegion(
@@ -1297,24 +1425,6 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
     });
   }
 
-  /// 打开「添加」弹层：待办事项与代码块写入当前选区后立即关闭。
-  Future<void> _showAddSheet() async {
-    final l = AppLocalizations.of(context);
-    try {
-      await _runOverlay(() => showMemoInsertSheet(context, controller: _quill));
-    } catch (error, stackTrace) {
-      logger.error(
-        'MemoEditor',
-        '打开添加弹层失败',
-        safeErrorSummary(error),
-        stackTrace,
-      );
-      if (mounted && _identityValid) {
-        showToast(context, l.commonOperationFailed);
-      }
-    }
-  }
-
   /// 查找状态变化时刷新页面外壳：顶栏、底部胶囊与命中计数同步更新。
   void _searchChanged() {
     if (mounted) setState(() {});
@@ -1359,23 +1469,5 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
     _deleted = true;
     setState(() => _leave = true);
     Navigator.of(context).pop();
-  }
-
-  /// 编辑态底部「格式」入口：打开截图式格式弹层，改动实时写回正文。
-  Future<void> _showFormatSheet() async {
-    final l = AppLocalizations.of(context);
-    try {
-      await _runOverlay(() => showMemoFormatSheet(context, controller: _quill));
-    } catch (error, stackTrace) {
-      logger.error(
-        'MemoEditor',
-        '打开格式弹层失败',
-        safeErrorSummary(error),
-        stackTrace,
-      );
-      if (mounted && _identityValid) {
-        showToast(context, l.commonOperationFailed);
-      }
-    }
   }
 }

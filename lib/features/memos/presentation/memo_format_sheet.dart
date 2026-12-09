@@ -4,7 +4,6 @@ import 'package:flutter_quill/flutter_quill.dart';
 import '../../../core/logging/logger_service.dart';
 import '../../../data/models/memo_delta.dart';
 import '../../../l10n/app_localizations.dart';
-import '../../../shared/widgets/app_sheet.dart';
 import '../../../shared/widgets/toast.dart';
 import '../../../theme/colors.dart';
 import '../../../theme/dimens.dart';
@@ -14,41 +13,78 @@ import 'memo_editor_format.dart';
 import 'memo_editor_styles.dart';
 import 'widgets/memo_sheet_header.dart';
 
-/// 格式弹层占屏幕高度的比例，与参考截图一致；高度固定，不随内容多少变化。
-const double kMemoFormatSheetHeightFactor = 0.38;
+/// 格式面板占屏幕高度的比例；面板常驻页面底部，高度固定不随内容变化。
+const double kMemoFormatPanelHeightFactor = 0.38;
 
-/// 二级字号选择弹层占屏幕高度的比例，按选项行数取紧凑高度。
-const double kMemoSizeSheetHeightFactor = 0.26;
-
-/// 二级颜色/高亮选择弹层占屏幕高度的比例，容纳两组色板。
-const double kMemoColorSheetHeightFactor = 0.32;
-
-/// 打开格式弹层；所有操作直接写回当前选区，选中态随选区实时刷新。
-Future<void> showMemoFormatSheet(
-  BuildContext context, {
-  required QuillController controller,
-}) => showAppSheet<void>(
-  context: context,
-  heightFactor: kMemoFormatSheetHeightFactor,
-  child: MemoFormatSheet(controller: controller),
+/// 格式面板内容区留白，与页面内其它面板保持一致。
+const EdgeInsets _contentPadding = EdgeInsets.fromLTRB(
+  AppDimens.p16,
+  AppDimens.p8,
+  AppDimens.p16,
+  AppDimens.p16,
 );
 
-/// 格式弹层：四行固定排版，依次为文字样式、行内格式、块级格式、对齐与字号/颜色。
+/// 格式面板内部视图：主面板与字号、颜色两个二级选择。
+enum _MemoFormatView { main, size, color }
+
+/// 页内常驻格式面板：四行固定排版，所有操作直接写回当前选区。
 ///
-/// 所有格式能力复用 [memo_editor_format] 的现有实现，本组件只负责布局与选中态。
-class MemoFormatSheet extends StatelessWidget {
-  /// 弹层只操作当前编辑器的选区，不负责页面状态切换。
-  const MemoFormatSheet({super.key, required this.controller});
+/// 面板不推路由、不带遮罩，打开期间正文仍可点击定位；字号与颜色在面板内部
+/// 切换子视图，选中态随选区实时刷新。格式能力复用 [memo_editor_format]。
+class MemoFormatPanel extends StatefulWidget {
+  /// 面板只操作当前编辑器的选区，退出动作交给页面维护的面板状态。
+  const MemoFormatPanel({
+    super.key,
+    required this.controller,
+    required this.onClose,
+  });
 
   final QuillController controller;
+
+  /// 关闭整个格式面板的入口（标题行关闭图标）。
+  final VoidCallback onClose;
+
+  @override
+  State<MemoFormatPanel> createState() => _MemoFormatPanelState();
+}
+
+class _MemoFormatPanelState extends State<MemoFormatPanel> {
+  /// 当前显示的主面板或二级选择视图。
+  _MemoFormatView _view = _MemoFormatView.main;
+
+  /// 回到主格式面板；子视图切换不新增路由、不产生遮罩。
+  void _showMain() {
+    if (!mounted) return;
+    setState(() => _view = _MemoFormatView.main);
+  }
+
+  /// 打开字号选择子视图。
+  void _showSize() => setState(() => _view = _MemoFormatView.size);
+
+  /// 打开颜色与高亮选择子视图。
+  void _showColor() => setState(() => _view = _MemoFormatView.color);
 
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    return AppSheet(
-      header: MemoSheetHeader(
+    final controller = widget.controller;
+    return switch (_view) {
+      _MemoFormatView.main => _mainPanel(context, l, controller),
+      _MemoFormatView.size => _sizePanel(context, l, controller),
+      _MemoFormatView.color => _colorPanel(context, l, controller),
+    };
+  }
+
+  /// 主面板：标题行放清除格式与关闭，内容为四行格式操作。
+  Widget _mainPanel(
+    BuildContext context,
+    AppLocalizations l,
+    QuillController controller,
+  ) => Column(
+    children: [
+      MemoSheetHeader(
         title: l.memoFormatPanelTitle,
-        // 清除格式保留在标题行右侧，四行排版仍与截图一致。
+        // 清除格式保留在标题行右侧，四行排版仍与参考截图一致。
         actions: [
           MemoSheetHeaderAction(
             icon: AppIcons.clearFormat,
@@ -56,286 +92,146 @@ class MemoFormatSheet extends StatelessWidget {
             onPressed: () => memoClearFormat(controller),
           ),
         ],
-        onClose: () => Navigator.of(context).pop(),
+        onClose: widget.onClose,
       ),
-      fillHeight: true,
-      contentPadding: const EdgeInsets.fromLTRB(
-        AppDimens.p16,
-        AppDimens.p8,
-        AppDimens.p16,
-        AppDimens.p16,
+      Expanded(
+        child: Padding(
+          padding: _contentPadding,
+          child: ListenableBuilder(
+            listenable: controller,
+            builder: (context, _) => LayoutBuilder(
+              builder: (context, constraints) => SingleChildScrollView(
+                // 内容不足时按面板高度均分四行；极端字号或横屏下允许内部滚动。
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                    children: [
+                      _styleRow(context, l, controller),
+                      _inlineRow(context, l, controller),
+                      _blockRow(context, l, controller),
+                      _alignRow(context, l, controller),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
-      child: ListenableBuilder(
-        listenable: controller,
-        builder: (context, _) => LayoutBuilder(
-          builder: (context, constraints) => SingleChildScrollView(
-            // 内容不足时按弹层高度均分四行；极端字号或横屏下允许内部滚动，不溢出。
-            child: ConstrainedBox(
-              constraints: BoxConstraints(minHeight: constraints.maxHeight),
+    ],
+  );
+
+  /// 二级选择视图的标题行：返回箭头回到主面板，关闭图标退出整个面板。
+  Widget _subviewHeader(AppLocalizations l, String title) => MemoSheetHeader(
+    title: title,
+    actions: [
+      MemoSheetHeaderAction(
+        icon: AppIcons.back,
+        tooltip: l.commonBack,
+        onPressed: _showMain,
+      ),
+    ],
+    onClose: widget.onClose,
+  );
+
+  /// 字号子视图：默认项加固定字号枚举，当前字号高亮，选择后停留在本视图。
+  Widget _sizePanel(
+    BuildContext context,
+    AppLocalizations l,
+    QuillController controller,
+  ) => Column(
+    children: [
+      _subviewHeader(l, l.memoFormatSize),
+      Expanded(
+        child: Padding(
+          padding: _contentPadding,
+          child: ListenableBuilder(
+            listenable: controller,
+            builder: (context, _) {
+              final current = memoSelectionStyle(
+                controller,
+              ).attributes[Attribute.size.key]?.value;
+              return SingleChildScrollView(
+                child: Wrap(
+                  spacing: AppDimens.p8,
+                  runSpacing: AppDimens.p8,
+                  children: [
+                    _FormatChoice(
+                      label: l.memoFormatSizeDefault,
+                      selected: current == null,
+                      onTap: () => controller.formatSelection(
+                        Attribute.clone(Attribute.size, null),
+                      ),
+                    ),
+                    for (final size in memoTextSizes)
+                      _FormatChoice(
+                        label: size,
+                        selected: current == size,
+                        onTap: () => controller.formatSelection(
+                          Attribute.clone(Attribute.size, size),
+                        ),
+                      ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    ],
+  );
+
+  /// 颜色子视图：文字颜色与高亮分组，各自提供默认项与固定色板。
+  Widget _colorPanel(
+    BuildContext context,
+    AppLocalizations l,
+    QuillController controller,
+  ) => Column(
+    children: [
+      _subviewHeader(l, l.memoFormatColorTitle),
+      Expanded(
+        child: Padding(
+          padding: _contentPadding,
+          child: ListenableBuilder(
+            listenable: controller,
+            builder: (context, _) => SingleChildScrollView(
               child: Column(
-                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _styleRow(context, l),
-                  _inlineRow(context, l),
-                  _blockRow(context, l),
-                  _alignRow(context, l),
+                  _colorGroup(
+                    context,
+                    l,
+                    controller: controller,
+                    attribute: Attribute.color,
+                    palette: memoTextColorPalette,
+                    label: l.memoFormatColor,
+                    defaultLabel: l.memoDefaultColor,
+                  ),
+                  const SizedBox(height: AppDimens.p16),
+                  _colorGroup(
+                    context,
+                    l,
+                    controller: controller,
+                    attribute: Attribute.background,
+                    palette: memoHighlightPalette,
+                    label: l.memoFormatHighlight,
+                    defaultLabel: l.memoDefaultHighlight,
+                  ),
                 ],
               ),
             ),
           ),
         ),
       ),
-    );
-  }
-
-  /// 第一行：文字样式四选一，选中项浅色底并与其余段落属性互斥。
-  Widget _styleRow(BuildContext context, AppLocalizations l) {
-    final attributes = memoSelectionStyle(controller).attributes;
-    final header = attributes[Attribute.header.key]?.value;
-    final body =
-        !attributes.containsKey(Attribute.header.key) &&
-        !attributes.containsKey(Attribute.list.key) &&
-        !attributes.containsKey(Attribute.blockQuote.key) &&
-        !attributes.containsKey(Attribute.codeBlock.key);
-    final styles = [
-      (label: l.memoFormatTitle, level: 1),
-      (label: l.memoFormatSubtitle, level: 2),
-      (label: l.memoFormatSmallTitle, level: 3),
-    ];
-    return _row([
-      for (final style in styles)
-        _FormatChoice(
-          label: style.label,
-          selected: header == style.level,
-          onTap: () => memoSetHeader(controller, style.level),
-        ),
-      _FormatChoice(
-        label: l.memoFormatParagraph,
-        selected: body,
-        onTap: () => memoApplyParagraphType(controller, null),
-      ),
-    ]);
-  }
-
-  /// 第二行：行内格式开关与链接入口，激活项使用主色。
-  Widget _inlineRow(BuildContext context, AppLocalizations l) => _row([
-    _FormatIconButton(
-      icon: AppIcons.bold,
-      tooltip: l.memoBold,
-      active: memoInlineActive(controller, Attribute.bold),
-      onPressed: () => memoToggleInline(controller, Attribute.bold),
-    ),
-    _FormatIconButton(
-      icon: AppIcons.italic,
-      tooltip: l.memoItalic,
-      active: memoInlineActive(controller, Attribute.italic),
-      onPressed: () => memoToggleInline(controller, Attribute.italic),
-    ),
-    _FormatIconButton(
-      icon: AppIcons.underline,
-      tooltip: l.memoUnderline,
-      active: memoInlineActive(controller, Attribute.underline),
-      onPressed: () => memoToggleInline(controller, Attribute.underline),
-    ),
-    _FormatIconButton(
-      icon: AppIcons.strikethrough,
-      tooltip: l.memoStrikethrough,
-      active: memoInlineActive(controller, Attribute.strikeThrough),
-      onPressed: () => memoToggleInline(controller, Attribute.strikeThrough),
-    ),
-    _FormatIconButton(
-      icon: AppIcons.inlineCode,
-      tooltip: l.memoInlineCode,
-      active: memoInlineActive(controller, Attribute.inlineCode),
-      onPressed: () => memoToggleInline(controller, Attribute.inlineCode),
-    ),
-    _FormatIconButton(
-      icon: AppIcons.link,
-      tooltip: l.memoFormatLink,
-      active: memoInlineActive(controller, Attribute.link),
-      // 折叠选区没有可加链接的文本，与旧入口保持同样的禁用语义。
-      onPressed: controller.selection.isCollapsed
-          ? null
-          : () => _editLink(context, controller),
-    ),
-  ]);
-
-  /// 第三行：列表、引用与缩进入口；列表与引用同文字样式互斥。
-  Widget _blockRow(BuildContext context, AppLocalizations l) {
-    final attributes = memoSelectionStyle(controller).attributes;
-    final list = attributes[Attribute.list.key]?.value;
-    final quote = attributes.containsKey(Attribute.blockQuote.key);
-    return _row([
-      _FormatIconButton(
-        icon: AppIcons.bulletList,
-        tooltip: l.memoBulletList,
-        active: list == 'bullet',
-        onPressed: () => memoSetList(controller, 'bullet'),
-      ),
-      _FormatIconButton(
-        icon: AppIcons.orderedList,
-        tooltip: l.memoOrderedList,
-        active: list == 'ordered',
-        onPressed: () => memoSetList(controller, 'ordered'),
-      ),
-      _FormatIconButton(
-        icon: AppIcons.checklist,
-        tooltip: l.memoCheckList,
-        active: list == 'checked' || list == 'unchecked',
-        onPressed: () => memoSetList(controller, 'unchecked'),
-      ),
-      _FormatIconButton(
-        icon: AppIcons.quote,
-        tooltip: l.memoQuote,
-        active: quote,
-        onPressed: () =>
-            memoToggleParagraphBlock(controller, Attribute.blockQuote),
-      ),
-      _FormatIconButton(
-        icon: AppIcons.indentDecrease,
-        tooltip: l.memoIndentDecrease,
-        onPressed: () => memoIndent(controller, -1),
-      ),
-      _FormatIconButton(
-        icon: AppIcons.indentIncrease,
-        tooltip: l.memoIndentIncrease,
-        onPressed: () => memoIndent(controller, 1),
-      ),
-    ]);
-  }
-
-  /// 第四行：四种对齐、字号与颜色/高亮入口，均分排列。
-  Widget _alignRow(BuildContext context, AppLocalizations l) {
-    final align = memoCurrentAlign(controller);
-    return _row([
-      _FormatIconButton(
-        icon: AppIcons.alignLeft,
-        tooltip: l.memoAlignLeft,
-        active: align == 'left',
-        onPressed: () => memoSetAlign(controller, 'left'),
-      ),
-      _FormatIconButton(
-        icon: AppIcons.alignCenter,
-        tooltip: l.memoAlignCenter,
-        active: align == 'center',
-        onPressed: () => memoSetAlign(controller, 'center'),
-      ),
-      _FormatIconButton(
-        icon: AppIcons.alignRight,
-        tooltip: l.memoAlignRight,
-        active: align == 'right',
-        onPressed: () => memoSetAlign(controller, 'right'),
-      ),
-      _FormatIconButton(
-        icon: AppIcons.alignJustify,
-        tooltip: l.memoAlignJustify,
-        active: align == 'justify',
-        onPressed: () => memoSetAlign(controller, 'justify'),
-      ),
-      _FormatSizeEntry(
-        controller: controller,
-        tooltip: l.memoFormatSize,
-        onTap: () => _openSizePicker(context, controller),
-      ),
-      _FormatColorEntry(
-        controller: controller,
-        tooltip: l.memoFormatColor,
-        onTap: () => _openColorPicker(context, controller),
-      ),
-    ]);
-  }
-
-  /// 一行四到六个等分格，格内内容居中，行高固定为格式控件尺寸。
-  Widget _row(List<Widget> children) => SizedBox(
-    height: AppDimens.memoFormatControlSize,
-    child: Row(
-      children: [
-        for (final child in children) Expanded(child: Center(child: child)),
-      ],
-    ),
+    ],
   );
-}
 
-/// 打开二级字号选择：选择后立即写回选区，弹层保持打开便于连续调整。
-Future<void> _openSizePicker(
-  BuildContext context,
-  QuillController controller,
-) => showAppSheet<void>(
-  context: context,
-  heightFactor: kMemoSizeSheetHeightFactor,
-  child: _SizePickerSheet(controller: controller),
-);
-
-/// 打开二级颜色/高亮选择：文字颜色与高亮共用一张色板弹层。
-Future<void> _openColorPicker(
-  BuildContext context,
-  QuillController controller,
-) => showAppSheet<void>(
-  context: context,
-  heightFactor: kMemoColorSheetHeightFactor,
-  child: _ColorPickerSheet(controller: controller),
-);
-
-/// 字号二级弹层：默认项加固定字号枚举，当前字号高亮。
-class _SizePickerSheet extends StatelessWidget {
-  const _SizePickerSheet({required this.controller});
-
-  final QuillController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    final l = AppLocalizations.of(context);
-    return AppSheet(
-      header: MemoSheetHeader(
-        title: l.memoFormatSize,
-        onClose: () => Navigator.of(context).pop(),
-      ),
-      fillHeight: true,
-      child: ListenableBuilder(
-        listenable: controller,
-        builder: (context, _) {
-          final current = memoSelectionStyle(
-            controller,
-          ).attributes[Attribute.size.key]?.value;
-          return SingleChildScrollView(
-            child: Wrap(
-              spacing: AppDimens.p8,
-              runSpacing: AppDimens.p8,
-              children: [
-                _FormatChoice(
-                  label: l.memoFormatSizeDefault,
-                  selected: current == null,
-                  onTap: () => controller.formatSelection(
-                    Attribute.clone(Attribute.size, null),
-                  ),
-                ),
-                for (final size in memoTextSizes)
-                  _FormatChoice(
-                    label: size,
-                    selected: current == size,
-                    onTap: () => controller.formatSelection(
-                      Attribute.clone(Attribute.size, size),
-                    ),
-                  ),
-              ],
-            ),
-          );
-        },
-      ),
-    );
-  }
-}
-
-/// 颜色二级弹层：文字颜色与高亮分组，各自提供默认项与固定色板。
-class _ColorPickerSheet extends StatelessWidget {
-  const _ColorPickerSheet({required this.controller});
-
-  final QuillController controller;
-
-  /// 单个分组：分组标题 + 默认项 + 色板圆点。
-  Widget _group(
+  /// 单个颜色分组：分组标题、默认项与色板圆点。
+  Widget _colorGroup(
     BuildContext context,
     AppLocalizations l, {
+    required QuillController controller,
     required Attribute attribute,
     required List<String> palette,
     required String label,
@@ -388,47 +284,191 @@ class _ColorPickerSheet extends StatelessWidget {
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final l = AppLocalizations.of(context);
-    return AppSheet(
-      header: MemoSheetHeader(
-        title: l.memoFormatColorTitle,
-        onClose: () => Navigator.of(context).pop(),
-      ),
-      fillHeight: true,
-      child: ListenableBuilder(
-        listenable: controller,
-        builder: (context, _) => SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _group(
-                context,
-                l,
-                attribute: Attribute.color,
-                palette: memoTextColorPalette,
-                label: l.memoFormatColor,
-                defaultLabel: l.memoDefaultColor,
-              ),
-              const SizedBox(height: AppDimens.p16),
-              _group(
-                context,
-                l,
-                attribute: Attribute.background,
-                palette: memoHighlightPalette,
-                label: l.memoFormatHighlight,
-                defaultLabel: l.memoDefaultHighlight,
-              ),
-            ],
-          ),
+  /// 第一行：文字样式四选一，选中项浅色底并与其余段落属性互斥。
+  Widget _styleRow(
+    BuildContext context,
+    AppLocalizations l,
+    QuillController controller,
+  ) {
+    final attributes = memoSelectionStyle(controller).attributes;
+    final header = attributes[Attribute.header.key]?.value;
+    final body =
+        !attributes.containsKey(Attribute.header.key) &&
+        !attributes.containsKey(Attribute.list.key) &&
+        !attributes.containsKey(Attribute.blockQuote.key) &&
+        !attributes.containsKey(Attribute.codeBlock.key);
+    final styles = [
+      (label: l.memoFormatTitle, level: 1),
+      (label: l.memoFormatSubtitle, level: 2),
+      (label: l.memoFormatSmallTitle, level: 3),
+    ];
+    return _row([
+      for (final style in styles)
+        _FormatChoice(
+          label: style.label,
+          selected: header == style.level,
+          onTap: () => memoSetHeader(controller, style.level),
         ),
+      _FormatChoice(
+        label: l.memoFormatParagraph,
+        selected: body,
+        onTap: () => memoApplyParagraphType(controller, null),
       ),
-    );
+    ]);
   }
+
+  /// 第二行：行内格式开关与链接入口，激活项使用主色。
+  Widget _inlineRow(
+    BuildContext context,
+    AppLocalizations l,
+    QuillController controller,
+  ) => _row([
+    _FormatIconButton(
+      icon: AppIcons.bold,
+      tooltip: l.memoBold,
+      active: memoInlineActive(controller, Attribute.bold),
+      onPressed: () => memoToggleInline(controller, Attribute.bold),
+    ),
+    _FormatIconButton(
+      icon: AppIcons.italic,
+      tooltip: l.memoItalic,
+      active: memoInlineActive(controller, Attribute.italic),
+      onPressed: () => memoToggleInline(controller, Attribute.italic),
+    ),
+    _FormatIconButton(
+      icon: AppIcons.underline,
+      tooltip: l.memoUnderline,
+      active: memoInlineActive(controller, Attribute.underline),
+      onPressed: () => memoToggleInline(controller, Attribute.underline),
+    ),
+    _FormatIconButton(
+      icon: AppIcons.strikethrough,
+      tooltip: l.memoStrikethrough,
+      active: memoInlineActive(controller, Attribute.strikeThrough),
+      onPressed: () => memoToggleInline(controller, Attribute.strikeThrough),
+    ),
+    _FormatIconButton(
+      icon: AppIcons.inlineCode,
+      tooltip: l.memoInlineCode,
+      active: memoInlineActive(controller, Attribute.inlineCode),
+      onPressed: () => memoToggleInline(controller, Attribute.inlineCode),
+    ),
+    _FormatIconButton(
+      icon: AppIcons.link,
+      tooltip: l.memoFormatLink,
+      active: memoInlineActive(controller, Attribute.link),
+      // 折叠选区没有可加链接的文本，链接入口不可用。
+      onPressed: controller.selection.isCollapsed
+          ? null
+          : () => _editLink(context, controller),
+    ),
+  ]);
+
+  /// 第三行：列表、引用与缩进入口；列表与引用同文字样式互斥。
+  Widget _blockRow(
+    BuildContext context,
+    AppLocalizations l,
+    QuillController controller,
+  ) {
+    final attributes = memoSelectionStyle(controller).attributes;
+    final list = attributes[Attribute.list.key]?.value;
+    final quote = attributes.containsKey(Attribute.blockQuote.key);
+    return _row([
+      _FormatIconButton(
+        icon: AppIcons.bulletList,
+        tooltip: l.memoBulletList,
+        active: list == 'bullet',
+        onPressed: () => memoSetList(controller, 'bullet'),
+      ),
+      _FormatIconButton(
+        icon: AppIcons.orderedList,
+        tooltip: l.memoOrderedList,
+        active: list == 'ordered',
+        onPressed: () => memoSetList(controller, 'ordered'),
+      ),
+      _FormatIconButton(
+        icon: AppIcons.checklist,
+        tooltip: l.memoCheckList,
+        active: list == 'checked' || list == 'unchecked',
+        onPressed: () => memoSetList(controller, 'unchecked'),
+      ),
+      _FormatIconButton(
+        icon: AppIcons.quote,
+        tooltip: l.memoQuote,
+        active: quote,
+        onPressed: () =>
+            memoToggleParagraphBlock(controller, Attribute.blockQuote),
+      ),
+      _FormatIconButton(
+        icon: AppIcons.indentDecrease,
+        tooltip: l.memoIndentDecrease,
+        onPressed: () => memoIndent(controller, -1),
+      ),
+      _FormatIconButton(
+        icon: AppIcons.indentIncrease,
+        tooltip: l.memoIndentIncrease,
+        onPressed: () => memoIndent(controller, 1),
+      ),
+    ]);
+  }
+
+  /// 第四行：四种对齐、字号与颜色/高亮入口，均分排列。
+  Widget _alignRow(
+    BuildContext context,
+    AppLocalizations l,
+    QuillController controller,
+  ) {
+    final align = memoCurrentAlign(controller);
+    return _row([
+      _FormatIconButton(
+        icon: AppIcons.alignLeft,
+        tooltip: l.memoAlignLeft,
+        active: align == 'left',
+        onPressed: () => memoSetAlign(controller, 'left'),
+      ),
+      _FormatIconButton(
+        icon: AppIcons.alignCenter,
+        tooltip: l.memoAlignCenter,
+        active: align == 'center',
+        onPressed: () => memoSetAlign(controller, 'center'),
+      ),
+      _FormatIconButton(
+        icon: AppIcons.alignRight,
+        tooltip: l.memoAlignRight,
+        active: align == 'right',
+        onPressed: () => memoSetAlign(controller, 'right'),
+      ),
+      _FormatIconButton(
+        icon: AppIcons.alignJustify,
+        tooltip: l.memoAlignJustify,
+        active: align == 'justify',
+        onPressed: () => memoSetAlign(controller, 'justify'),
+      ),
+      _FormatSizeEntry(
+        controller: controller,
+        tooltip: l.memoFormatSize,
+        onTap: _showSize,
+      ),
+      _FormatColorEntry(
+        controller: controller,
+        tooltip: l.memoFormatColor,
+        onTap: _showColor,
+      ),
+    ]);
+  }
+
+  /// 一行四到六个等分格，格内内容居中，行高固定为格式控件尺寸。
+  Widget _row(List<Widget> children) => SizedBox(
+    height: AppDimens.memoFormatControlSize,
+    child: Row(
+      children: [
+        for (final child in children) Expanded(child: Center(child: child)),
+      ],
+    ),
+  );
 }
 
-/// 格式弹层的方形操作底：固定 44 热区、次级底色，激活时换浅色底。
+/// 格式面板的方形操作底：固定 44 热区、次级底色，激活时换浅色底。
 class _FormatSurface extends StatelessWidget {
   const _FormatSurface({
     required this.child,

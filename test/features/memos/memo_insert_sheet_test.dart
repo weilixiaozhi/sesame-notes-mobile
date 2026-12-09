@@ -3,35 +3,10 @@ import 'package:flutter_quill/flutter_quill.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sesame_notes/features/memos/presentation/memo_insert_sheet.dart';
 import 'package:sesame_notes/l10n/app_localizations.dart';
-import 'package:sesame_notes/shared/widgets/app_sheet.dart';
 import 'package:sesame_notes/theme/app_theme.dart';
 
-/// 从页面按钮打开真实弹层，验证标题、网格与写入结果。
-Future<void> _pumpSheet(WidgetTester tester, QuillController controller) async {
-  tester.view.physicalSize = const Size(578, 1280);
-  tester.view.devicePixelRatio = 1;
-  addTearDown(tester.view.resetPhysicalSize);
-  addTearDown(tester.view.resetDevicePixelRatio);
-  await tester.pumpWidget(
-    MaterialApp(
-      theme: AppTheme.lightTheme(platform: TargetPlatform.android),
-      locale: const Locale('zh'),
-      localizationsDelegates: AppLocalizations.localizationsDelegates,
-      supportedLocales: AppLocalizations.supportedLocales,
-      home: Scaffold(
-        body: Builder(
-          builder: (context) => TextButton(
-            onPressed: () =>
-                showMemoInsertSheet(context, controller: controller),
-            child: const Text('打开添加'),
-          ),
-        ),
-      ),
-    ),
-  );
-  await tester.tap(find.text('打开添加'));
-  await tester.pumpAndSettle();
-}
+/// 面板由页面底部固定高度承载，测试宿主给出与真实页面一致的受限高度。
+const double _panelHeight = 336;
 
 /// 单行正文的段落属性存放在末尾换行符上。
 Map<String, dynamic>? _lineAttributes(QuillController controller) {
@@ -49,9 +24,48 @@ QuillController _controller() {
   return controller;
 }
 
+/// 把页内添加面板直接挂在宿主里渲染，不经过任何路由。
+Future<void> _pumpPanel(
+  WidgetTester tester,
+  QuillController controller, {
+  VoidCallback? onClose,
+}) async {
+  tester.view.physicalSize = const Size(578, 1280);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: AppTheme.lightTheme(platform: TargetPlatform.android),
+      locale: const Locale('zh'),
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: Scaffold(
+        body: Column(
+          children: [
+            const Spacer(),
+            SizedBox(
+              height: _panelHeight,
+              child: MemoInsertPanel(
+                controller: controller,
+                onClose: onClose ?? () {},
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+/// 当前没有因为面板操作打开新路由。
+bool _routePushed(WidgetTester tester) =>
+    tester.state<NavigatorState>(find.byType(Navigator)).canPop();
+
 void main() {
-  testWidgets('添加弹层只提供待办事项与代码块', (tester) async {
-    await _pumpSheet(tester, _controller());
+  testWidgets('添加面板只提供待办事项与代码块', (tester) async {
+    await _pumpPanel(tester, _controller());
 
     expect(find.text('添加'), findsOneWidget);
     expect(find.text('待办事项'), findsOneWidget);
@@ -60,46 +74,51 @@ void main() {
     for (final unsupported in ['表格', '高亮块', '文件', '视频', '音频']) {
       expect(find.text(unsupported), findsNothing);
     }
+    expect(find.byTooltip('关闭'), findsOneWidget);
   });
 
-  testWidgets('点击待办事项写入待办列表并关闭弹层', (tester) async {
+  testWidgets('点击待办事项写入待办列表且面板保持展开', (tester) async {
     final controller = _controller();
-    await _pumpSheet(tester, controller);
+    await _pumpPanel(tester, controller);
 
     await tester.tap(find.text('待办事项'));
     await tester.pumpAndSettle();
 
-    expect(find.text('待办事项'), findsNothing);
     expect(_lineAttributes(controller), containsPair('list', 'unchecked'));
+    // 面板不关闭、不打开路由，便于连续添加其它内容。
+    expect(find.text('添加'), findsOneWidget);
+    expect(find.text('待办事项'), findsOneWidget);
+    expect(_routePushed(tester), isFalse);
   });
 
-  testWidgets('点击代码块写入代码块并关闭弹层', (tester) async {
+  testWidgets('点击代码块写入代码块且面板保持展开', (tester) async {
     final controller = _controller();
-    await _pumpSheet(tester, controller);
+    await _pumpPanel(tester, controller);
 
     await tester.tap(find.text('代码块'));
     await tester.pumpAndSettle();
 
-    expect(find.text('代码块'), findsNothing);
     expect(_lineAttributes(controller), containsPair('code-block', true));
+    expect(find.text('添加'), findsOneWidget);
+    expect(find.text('代码块'), findsOneWidget);
+    expect(_routePushed(tester), isFalse);
   });
 
-  testWidgets('关闭按钮只关闭弹层不写入正文', (tester) async {
+  testWidgets('关闭按钮只回调关闭入口，不写入正文', (tester) async {
     final controller = _controller();
-    await _pumpSheet(tester, controller);
+    var closes = 0;
+    await _pumpPanel(tester, controller, onClose: () => closes++);
 
     await tester.tap(find.byTooltip('关闭'));
-    await tester.pumpAndSettle();
 
-    expect(find.text('待办事项'), findsNothing);
+    expect(closes, 1);
     expect(_lineAttributes(controller), isNull);
   });
 
-  testWidgets('添加弹层高度固定为屏高的 42%', (tester) async {
-    await _pumpSheet(tester, _controller());
+  testWidgets('添加面板填满宿主给定高度且不溢出', (tester) async {
+    await _pumpPanel(tester, _controller());
 
-    // 578x1280 下弹层高约 537.6，只有两个能力也不收缩到内容高度。
-    expect(tester.getSize(find.byType(AppSheet)).height, closeTo(537.6, 1));
+    expect(tester.getSize(find.byType(MemoInsertPanel)).height, _panelHeight);
     expect(tester.takeException(), isNull);
   });
 }

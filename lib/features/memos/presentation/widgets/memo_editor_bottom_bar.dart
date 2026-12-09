@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_quill/flutter_quill.dart';
 
 import '../../../../l10n/app_localizations.dart';
 import '../../../../theme/colors.dart';
 import '../../../../theme/dimens.dart';
 import '../../../../theme/icons/app_icons.dart';
 import '../../../../theme/typography.dart';
+import '../memo_format_sheet.dart';
+import '../memo_insert_sheet.dart';
 
 /// 只读态底部：居中悬浮胶囊，只提供进入编辑的入口。
 class MemoReadOnlyBottomBar extends StatelessWidget {
@@ -44,7 +47,7 @@ class MemoReadOnlyBottomBar extends StatelessWidget {
 ///
 /// 剪切图片后额外提供“粘贴图片”入口，插入完成后入口自动消失。
 class MemoEditingBottomBar extends StatelessWidget {
-  /// 一级入口全部打开二级弹层，正文内容不在底栏编辑。
+  /// 一级入口打开页内常驻面板，正文内容不在底栏编辑。
   const MemoEditingBottomBar({
     super.key,
     required this.onFormat,
@@ -106,6 +109,69 @@ class MemoEditingBottomBar extends StatelessWidget {
                 ),
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 页内编辑面板类型：格式或添加。
+enum MemoEditingPanelKind { format, add }
+
+/// 编辑态底部常驻面板：替换编辑胶囊占据页面底部，不推路由、无遮罩。
+///
+/// 面板高度按屏幕高度固定比例计算，正文区因此自动收缩；内容区在面板内部
+/// 自行滚动。关闭入口固定在标题行右侧，由页面维护面板的打开与关闭状态。
+class MemoEditingPanel extends StatelessWidget {
+  /// 面板类型决定固定高度与渲染内容，格式/添加共用同一套外壳。
+  const MemoEditingPanel({
+    super.key,
+    required this.kind,
+    required this.controller,
+    required this.onClose,
+  });
+
+  final MemoEditingPanelKind kind;
+
+  /// 格式与添加能力都直接写回当前编辑器的选区。
+  final QuillController controller;
+
+  /// 标题行关闭图标触发的回调，由页面收起面板。
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    // 面板高度按屏高固定比例计算，不随内容多少收缩。
+    final heightFactor = kind == MemoEditingPanelKind.format
+        ? kMemoFormatPanelHeightFactor
+        : kMemoInsertPanelHeightFactor;
+    final height = MediaQuery.sizeOf(context).height * heightFactor;
+    final radius = BorderRadius.vertical(
+      top: Radius.circular(AppTokens.sheetRadius(context)),
+    );
+    return SizedBox(
+      height: height,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: AppTokens.surfaceSheet(context),
+          borderRadius: radius,
+          boxShadow: AppTokens.sheetShadow(context),
+        ),
+        child: ClipRRect(
+          borderRadius: radius,
+          child: SafeArea(
+            top: false,
+            child: switch (kind) {
+              MemoEditingPanelKind.format => MemoFormatPanel(
+                controller: controller,
+                onClose: onClose,
+              ),
+              MemoEditingPanelKind.add => MemoInsertPanel(
+                controller: controller,
+                onClose: onClose,
+              ),
+            },
           ),
         ),
       ),

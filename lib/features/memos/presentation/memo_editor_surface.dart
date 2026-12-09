@@ -37,6 +37,15 @@ class MemoEditorRevealRequest extends ChangeNotifier {
   }
 }
 
+/// 页面请求正文收起选区工具条与选择手柄。
+///
+/// 页内面板打开期间点击正文只移动光标、不请求键盘，此时 Quill 的默认点击链
+/// 被消费，工具条不会自行隐藏；页面通过该通道主动收起上次选择留下的浮层。
+class MemoEditorToolbarDismissRequest extends ChangeNotifier {
+  /// 请求当前正文实例收起选区工具条与选择手柄。
+  void dismiss() => notifyListeners();
+}
+
 /// 将焦点树的卸载通知交给持有输入连接的编辑器实例。
 class _MemoEditorFocusNode extends FocusNode {
   /// 输入连接与焦点由同一个模式实例持有。
@@ -66,6 +75,7 @@ class MemoEditorSurface extends StatefulWidget {
     required this.embedBuilders,
     this.focusRequest,
     this.revealRequest,
+    this.toolbarDismissRequest,
   });
 
   final QuillController controller;
@@ -80,6 +90,9 @@ class MemoEditorSurface extends StatefulWidget {
 
   /// 页面通过它请求把某段正文滚入视口，用于只读态的查找跳转。
   final MemoEditorRevealRequest? revealRequest;
+
+  /// 页面通过它请求收起选区工具条，用于面板期间点击正文更新光标。
+  final MemoEditorToolbarDismissRequest? toolbarDismissRequest;
 
   /// 正文自定义嵌入（图片）的渲染器；只读与编辑实例共用同一组。
   final Iterable<EmbedBuilder> embedBuilders;
@@ -103,6 +116,7 @@ class _MemoEditorSurfaceState extends State<MemoEditorSurface> {
     _focus = _MemoEditorFocusNode(_closeInputForDetach);
     widget.focusRequest?.addListener(_requestKeyboard);
     widget.revealRequest?.addListener(_revealRequested);
+    widget.toolbarDismissRequest?.addListener(_dismissToolbar);
     _scroll = ScrollController(
       initialScrollOffset: widget.scrollState.offset,
       keepScrollOffset: false,
@@ -156,6 +170,22 @@ class _MemoEditorSurfaceState extends State<MemoEditorSurface> {
       logger.error(
         'MemoEditor',
         '滚动到查找命中失败',
+        safeErrorSummary(error),
+        stackTrace,
+      );
+    }
+  }
+
+  /// 收起正文的选区工具条与选择手柄；面板期间更新光标后立即解除旧选择浮层。
+  void _dismissToolbar() {
+    if (!mounted) return;
+    try {
+      final editor = _editorKey.currentState;
+      if (editor is QuillRawEditorState) editor.hideToolbar();
+    } catch (error, stackTrace) {
+      logger.error(
+        'MemoEditor',
+        '收起备忘录选区工具条失败',
         safeErrorSummary(error),
         stackTrace,
       );
@@ -217,6 +247,7 @@ class _MemoEditorSurfaceState extends State<MemoEditorSurface> {
     _scroll.dispose();
     widget.focusRequest?.removeListener(_requestKeyboard);
     widget.revealRequest?.removeListener(_revealRequested);
+    widget.toolbarDismissRequest?.removeListener(_dismissToolbar);
     _focus.dispose();
     super.dispose();
   }

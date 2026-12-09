@@ -13,7 +13,8 @@ import 'memo_history_buttons.dart';
 /// 备忘录详情顶栏。
 ///
 /// 只读态：左侧返回，右侧导出与省略号菜单（查找、删除备忘录），不显示标题。
-/// 编辑态：左侧返回（退出编辑），中间撤销/重做，右侧保存，不显示标题。
+/// 编辑态：左侧返回，中间撤销/重做，右侧保存，不显示标题。
+/// 两种状态的左侧返回都由页面保存草稿后退出当前备忘录；保存只切回只读态。
 class MemoDetailHeader extends StatelessWidget {
   /// 编辑态与只读态共用同一行高度，只切换可见的操作。
   const MemoDetailHeader({
@@ -33,7 +34,7 @@ class MemoDetailHeader extends StatelessWidget {
   /// 撤销/重做绑定当前编辑器实例的同一份撤销历史。
   final QuillController controller;
 
-  /// 返回操作：编辑态退出编辑，只读态离开详情页。
+  /// 返回操作：两种状态都由页面保存草稿后退出当前备忘录。
   final VoidCallback onBack;
 
   /// 只读态导出当前这篇；没有可导出的条目时为 null，入口隐藏。
