@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -30,6 +31,70 @@ void main() {
         ActiveCredential.decode(
           '{"user_id":"u","device_id":"d","refresh_token":""}',
         ),
+        isNull,
+      );
+    });
+
+    test('短期会话字段往返保留，旧格式解析为无会话凭证', () {
+      final accessExpiresAt = DateTime.utc(2026, 12, 9, 12, 0);
+      final refreshedAt = DateTime.utc(2026, 12, 9, 11, 45);
+      final credential = ActiveCredential(
+        userId: 'user-1',
+        deviceId: 'device-1',
+        refreshToken: 'rt-1',
+        accessToken: 'at-1',
+        accessExpiresAt: accessExpiresAt,
+        refreshedAt: refreshedAt,
+      );
+      final decoded = ActiveCredential.decode(credential.encode())!;
+      expect(decoded.accessToken, 'at-1');
+      expect(decoded.accessExpiresAt, accessExpiresAt);
+      expect(decoded.refreshedAt, refreshedAt);
+      expect(
+        decoded.restorableSession(now: DateTime.utc(2026, 12, 9, 11, 50)),
+        isNotNull,
+      );
+
+      final legacy = ActiveCredential.decode(
+        '{"user_id":"u","device_id":"d","refresh_token":"rt"}',
+      )!;
+      expect(legacy.accessToken, isNull);
+      expect(legacy.restorableSession(), isNull, reason: '旧凭证只能走刷新');
+    });
+
+    test('Access Token 与过期时刻缺一不可，残缺数据不产生无期限会话', () {
+      final raw = jsonEncode({
+        'user_id': 'u',
+        'device_id': 'd',
+        'refresh_token': 'rt',
+        'access_token': 'at',
+      });
+      final decoded = ActiveCredential.decode(raw)!;
+      expect(decoded.accessToken, isNull);
+      expect(decoded.accessExpiresAt, isNull);
+      expect(decoded.restorableSession(), isNull);
+    });
+
+    test('距过期不足两分钟不再恢复会话', () {
+      final now = DateTime.utc(2026, 12, 9, 12, 0);
+      ActiveCredential withRemaining(Duration remaining) => ActiveCredential(
+        userId: 'u',
+        deviceId: 'd',
+        refreshToken: 'rt',
+        accessToken: 'at',
+        accessExpiresAt: now.add(remaining),
+      );
+      expect(
+        withRemaining(const Duration(minutes: 3)).restorableSession(now: now),
+        isNotNull,
+      );
+      expect(
+        withRemaining(const Duration(minutes: 2)).restorableSession(now: now),
+        isNull,
+        reason: '余量不足时直接刷新，避免恢复出必然过期的会话',
+      );
+      expect(
+        withRemaining(const Duration(minutes: -1)).restorableSession(now: now),
         isNull,
       );
     });

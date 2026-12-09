@@ -98,6 +98,11 @@ class CloudProfile {
 class CloudProfileCache {
   static const _keyPrefix = 'sesame_notes_cloud_profile_';
 
+  /// 最近一次写入的账号指针：凭证失效后仍能定位账号，供登录页预填。
+  ///
+  /// 键名刻意避开 [_keyPrefix]，账号缓存的按前缀枚举不会把指针当成资料。
+  static const _lastProfileKey = 'sesame_notes_last_cloud_account';
+
   final SharedPreferences _prefs;
 
   /// 写入完成回调（装配时注入）；供上层把磁盘缓存变更同步进内存展示状态。
@@ -122,6 +127,24 @@ class CloudProfileCache {
     }
   }
 
+  /// 读取最近一次写入的账号资料；没有任何缓存时返回 null。
+  ///
+  /// 账号指针缺失（历史缓存）时只在恰好存在一个账号缓存时返回它，
+  /// 多账号并存且无指针时无法确定归属，按无缓存处理。
+  CloudProfile? readLastProfile() {
+    final pointer = _prefs.getString(_lastProfileKey);
+    if (pointer != null && pointer.isNotEmpty) {
+      final cached = read(pointer);
+      if (cached != null) return cached;
+    }
+    final keys = _prefs
+        .getKeys()
+        .where((key) => key.startsWith(_keyPrefix))
+        .toList();
+    if (keys.length != 1) return null;
+    return read(keys.single.substring(_keyPrefix.length));
+  }
+
   /// 保存账号资料缓存。
   Future<void> write(CloudProfile profile, {bool Function()? isCurrent}) async {
     try {
@@ -135,6 +158,10 @@ class CloudProfileCache {
       if (isCurrent != null && !isCurrent()) {
         if (_prefs.getString(key) == value) await _prefs.remove(key);
         return;
+      }
+      // 账号指针只是辅助定位，写入失败不影响已落盘的资料缓存。
+      if (!await _prefs.setString(_lastProfileKey, profile.userId)) {
+        logger.warning('CloudProfileCache', '云资料缓存账号指针写入未被系统确认');
       }
       // 只有平台确认写入后才发布缓存变更，避免失败写入触发资料刷新。
       onWrite?.call(profile);
@@ -154,6 +181,9 @@ class CloudProfileCache {
     try {
       if (!await _prefs.remove(_keyPrefix + userId)) {
         throw StateError('云资料缓存清除未被系统确认');
+      }
+      if (_prefs.getString(_lastProfileKey) == userId) {
+        await _prefs.remove(_lastProfileKey);
       }
     } catch (error, stackTrace) {
       // 登出后残留旧账号资料会破坏账号隔离：降级放行但必须留痕。
@@ -181,6 +211,11 @@ class CloudProfileCache {
         if (!await _prefs.remove(key)) {
           throw StateError('云资料缓存清除未被系统确认');
         }
+      }
+      if (keepUserId == null) {
+        await _prefs.remove(_lastProfileKey);
+      } else {
+        await _prefs.setString(_lastProfileKey, keepUserId);
       }
     } catch (error, stackTrace) {
       logger.error(

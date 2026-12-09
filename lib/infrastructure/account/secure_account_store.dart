@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:sesame_notes/core/logging/logger_service.dart';
+import 'package:sesame_notes/infrastructure/account/auth_session.dart';
 
 /// 安全存储端口：抽象 flutter_secure_storage，便于测试注入内存实现。
 abstract class SecureStore {
@@ -10,28 +11,59 @@ abstract class SecureStore {
   Future<void> delete();
 }
 
-/// 当前账号的原子凭证束：user_id、服务端 device_id 与 Refresh Token 同写同换。
+/// 当前账号的原子凭证束：账号/设备指针、Refresh Token 与最近签发的
+/// Access Token 同写同换。
 ///
-/// 设计意图：三个值以单个 JSON 原子保存，避免崩溃后出现
-/// 「B 的 Token + A 的账号/设备指针」；Refresh 轮换只覆盖这一个值，
-/// 凭证提交统一由账号协调器在数据域校验完成后写入。
+/// 设计意图：用单个 JSON 原子保存，避免崩溃后出现「B 的 Token + A 的
+/// 账号/设备指针」；Refresh 轮换只覆盖这一个值，凭证提交统一由账号
+/// 协调器在数据域校验完成后写入。Access Token 只用于冷启动时直接恢复
+/// 尚未过期的内存会话，不参与服务端鉴权判定；字段名不含手机号与密码。
 class ActiveCredential {
   final String userId;
   final String deviceId;
   final String refreshToken;
 
+  /// 最近签发的 Access Token；冷启动恢复会话时直接复用，避免每次打开都轮换。
+  final String? accessToken;
+
+  /// Access Token 的过期时刻（取自 JWT exp）；缺失表示无法判断有效期。
+  final DateTime? accessExpiresAt;
+
+  /// 最近一次成功登录或刷新的时刻，用于诊断失效前距上次成功刷新的时长。
+  final DateTime? refreshedAt;
+
   const ActiveCredential({
     required this.userId,
     required this.deviceId,
     required this.refreshToken,
+    this.accessToken,
+    this.accessExpiresAt,
+    this.refreshedAt,
   });
 
-  /// 序列化为单个 JSON 值；字段名不含手机号、密码或 Access Token。
+  /// 序列化为单个 JSON 值；仅在字段存在时写入对应键，旧格式保持可读。
   String encode() => jsonEncode({
     'user_id': userId,
     'device_id': deviceId,
     'refresh_token': refreshToken,
+    if (accessToken != null) 'access_token': accessToken,
+    if (accessExpiresAt != null)
+      'access_expires_at': accessExpiresAt!.toUtc().toIso8601String(),
+    if (refreshedAt != null)
+      'refreshed_at': refreshedAt!.toUtc().toIso8601String(),
   });
+
+  /// 冷启动可直接恢复的内存会话；令牌缺失或距过期不足两分钟时返回 null。
+  ///
+  /// 两分钟余量吸收设备与服务端的时钟偏差，避免恢复出必然过期的会话。
+  AuthSession? restorableSession({DateTime? now}) {
+    final token = accessToken;
+    final expiresAt = accessExpiresAt;
+    if (token == null || token.isEmpty || expiresAt == null) return null;
+    final remaining = expiresAt.difference(now ?? DateTime.now());
+    if (remaining <= const Duration(minutes: 2)) return null;
+    return AuthSession(accessToken: token, userId: userId, deviceId: deviceId);
+  }
 
   /// 解析失败返回 null（损坏数据按无凭证处理，启动恢复会走未登录分支）。
   static ActiveCredential? decode(String raw) {
@@ -48,15 +80,29 @@ class ActiveCredential {
           refreshToken.isEmpty) {
         return null;
       }
+      final accessToken = map['access_token'] as String?;
+      final accessExpiresAt = _decodeTime(map['access_expires_at']);
+      // Access Token 与过期时刻必须成对可用，残缺数据不能恢复出无期限会话。
+      final hasAccess =
+          accessToken != null &&
+          accessToken.isNotEmpty &&
+          accessExpiresAt != null;
       return ActiveCredential(
         userId: userId,
         deviceId: deviceId,
         refreshToken: refreshToken,
+        accessToken: hasAccess ? accessToken : null,
+        accessExpiresAt: hasAccess ? accessExpiresAt : null,
+        refreshedAt: _decodeTime(map['refreshed_at']),
       );
     } catch (_) {
       return null;
     }
   }
+
+  /// 时间字段按 ISO-8601 解析；缺失或损坏都按未知处理，不阻断凭证读取。
+  static DateTime? _decodeTime(Object? value) =>
+      value is String ? DateTime.tryParse(value) : null;
 }
 
 /// 待撤销标记：凭证只用于服务端撤销，不恢复为当前登录账号。

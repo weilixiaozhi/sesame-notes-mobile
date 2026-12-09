@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:sesame_notes/core/environment/app_environment.dart';
 import 'package:dio/dio.dart';
 import 'package:built_value/json_object.dart';
@@ -14,37 +16,19 @@ import 'package:sesame_notes/core/logging/logger_service.dart';
 /// 撤销已完成，或服务端确认该刷新凭证已失效；其余结果均需保留待办。
 enum SessionRevocationResult { revoked, credentialInvalid }
 
-/// 刷新失败是否代表本地刷新凭证已不可用：只有服务端业务判定失效，
-/// 或 400 校验判定令牌内容非法。网络、限流、5xx、403 与无业务码的 401
-/// （网关、反代、错误页）都不能证明凭证失效，必须保留凭证等待重试。
-bool refreshCredentialUnusable(DioException error) =>
-    refreshCredentialConfirmedInvalid(error) ||
-    _isRefreshValidationRejection(error);
-
 /// 服务端是否明确判定刷新凭证失效，区别于网关等其他来源的非业务 401。
 ///
-/// 空令牌由请求校验拒绝为 `REFRESH_TOKEN_REQUIRED`，携带但不可用的令牌
-/// 返回 `INVALID_REFRESH_TOKEN`，两者都代表该凭证不再可用。
+/// 只有刷新接口的 401 且响应体业务码属于 [INVALID_REFRESH_TOKEN] /
+/// [REFRESH_TOKEN_REQUIRED] 才代表该凭证不再可用；空令牌由请求校验
+/// 拒绝为 `REFRESH_TOKEN_REQUIRED`，携带但不可用的令牌返回
+/// `INVALID_REFRESH_TOKEN`。网络、限流、5xx、403、无业务码的 401 以及
+/// 其它 4xx 都不能证明凭证失效，必须保留凭证等待重试。
 bool refreshCredentialConfirmedInvalid(DioException error) {
   if (error.requestOptions.path != '/api/v1/auth/refresh') return false;
   final body = error.response?.data;
   if (error.response?.statusCode != 401 || body is! Map) return false;
   final code = body['code'];
   return code == 'INVALID_REFRESH_TOKEN' || code == 'REFRESH_TOKEN_REQUIRED';
-}
-
-/// 刷新凭证是否被服务端拒绝：业务 401，或请求校验判定令牌格式非法。
-bool refreshCredentialRejected(DioException error) =>
-    refreshCredentialConfirmedInvalid(error) ||
-    _isRefreshValidationRejection(error);
-
-/// 旧版服务端对过短的刷新令牌返回 400 VALIDATION_ERROR，与 401 一样代表本地凭据不可用。
-bool _isRefreshValidationRejection(DioException error) {
-  if (error.requestOptions.path != '/api/v1/auth/refresh') return false;
-  final body = error.response?.data;
-  return error.response?.statusCode == 400 &&
-      body is Map &&
-      body['code'] == 'VALIDATION_ERROR';
 }
 
 /// 负责注册、登录、刷新和登出的认证服务。
@@ -61,12 +45,28 @@ class AuthService {
   final bool Function()? isCurrent;
   final DeviceMetadataReader metadataReader;
 
+  /// 单次刷新请求的收包上限：超过即视为本轮回执丢失，允许在宽限内重试。
+  final Duration refreshAttemptTimeout;
+
+  /// 整轮刷新（含重试）的总预算；必须小于服务端 60 秒轮换宽限。
+  final Duration refreshRetryBudget;
+
+  /// 重试间隔；长度即最大重试次数，每次重试都复用同一枚旧令牌。
+  final List<Duration> refreshRetryDelays;
+
   /// 设备资料读取独立于稳定安装身份，可注入读取器验证登录与刷新正文。
   AuthService({
     required this.client,
     required this.identity,
     this.isCurrent,
     DeviceMetadataReader? metadataReader,
+    this.refreshAttemptTimeout = const Duration(seconds: 15),
+    this.refreshRetryBudget = const Duration(seconds: 45),
+    this.refreshRetryDelays = const [
+      Duration(seconds: 1),
+      Duration(seconds: 3),
+      Duration(seconds: 8),
+    ],
   }) : metadataReader = metadataReader ?? DeviceMetadataReader();
 
   /// 登录：返回候选会话 + 刷新令牌 + 云资料，不写安全存储。
@@ -179,41 +179,130 @@ class AuthService {
   /// 设计意图：轮换结果先由协调器完成数据域校验再原子提交，
   /// 避免「新 Token + 旧账号/设备指针」的撕裂状态；返回资料供启动恢复/拦截器
   /// 同步刷新缓存，避免刷新后仍展示旧昵称头像。
+  ///
+  /// 服务端可能已经完成轮换但回执在弱网中丢失；此时旧令牌在轮换宽限内仍可
+  /// 再次使用。网络超时、连接失败与服务端 5xx 因此不属于最终结果，在总预算
+  /// 内按间隔重试；401/400/403/429 有明确业务含义，立即交给调用方处置。
   Future<({AuthSession session, String refreshToken, CloudProfile profile})>
   refresh({required ActiveCredential credential}) async {
     ensureServerConfigured();
     final metadata = await metadataReader.read();
     ensureServerConfigured();
-    final resp = await AuthApi(client.dio, client.serializers).postAuthRefresh(
-      postAuthRefreshRequest: PostAuthRefreshRequest(
-        (b) => b
-          ..refreshToken = credential.refreshToken
-          ..device = JsonObject(metadata.toJson()),
-      ),
-    );
-    final data = resp.data;
-    if (data == null) throw const FormatException('刷新响应为空');
-    if (data.user.userId != credential.userId ||
-        data.deviceId != credential.deviceId) {
-      throw const FormatException('刷新会话身份不匹配');
+    final deadline = DateTime.now().add(refreshRetryBudget);
+    DioException? lastFailure;
+    for (var retry = 0; ; retry++) {
+      final remaining = deadline.difference(DateTime.now());
+      // 预算耗尽还没成功时，把最后一次真实失败交给调用方判断是否保留凭证。
+      if (remaining <= Duration.zero) break;
+      // 退出或换号后不再为旧账号发起任何重试，迟到的轮换没有提交意义。
+      if (isCurrent?.call() == false) {
+        throw StateError('服务配置已变化，请重试');
+      }
+      final attemptTimeout = remaining < refreshAttemptTimeout
+          ? remaining
+          : refreshAttemptTimeout;
+      try {
+        return await _refreshOnce(
+          credential: credential,
+          metadata: metadata,
+          timeout: attemptTimeout,
+        );
+      } on DioException catch (error) {
+        lastFailure = error;
+        if (!_retryableRefreshFailure(error) ||
+            retry >= refreshRetryDelays.length) {
+          rethrow;
+        }
+        final delay = refreshRetryDelays[retry];
+        // 等待之后没有足够预算再发一次请求时不再重试，避免超出宽限。
+        if (!DateTime.now().add(delay).isBefore(deadline)) rethrow;
+        logger.warning(
+          'AuthRefresh',
+          '刷新暂时失败，在轮换宽限内重试',
+          'attempt=${retry + 1} delay_ms=${delay.inMilliseconds} '
+              '${safeErrorSummary(error)}',
+        );
+        await Future<void>.delayed(delay);
+      }
     }
-    return (
-      session: AuthSession(
-        accessToken: data.accessToken,
-        userId: data.user.userId,
-        deviceId: data.deviceId,
-      ),
-      refreshToken: data.refreshToken,
-      profile: CloudProfile(
-        userId: data.user.userId,
-        sesameNumber: data.user.sesameNumber,
-        displayName: data.user.displayName,
-        avatarUrl: data.user.avatarUrl,
-        avatarVersion: data.user.avatarVersion,
-        phone: data.user.phone,
-        gender: data.user.gender.name,
-      ),
-    );
+    throw lastFailure ?? StateError('刷新请求未完成');
+  }
+
+  /// 发起一次刷新请求；[timeout] 内未完成时取消传输，由调用方决定是否重试。
+  Future<({AuthSession session, String refreshToken, CloudProfile profile})>
+  _refreshOnce({
+    required ActiveCredential credential,
+    required DeviceMetadata metadata,
+    required Duration timeout,
+  }) async {
+    final cancelToken = CancelToken();
+    final timer = Timer(timeout, () {
+      if (!cancelToken.isCancelled) cancelToken.cancel();
+    });
+    try {
+      final resp = await AuthApi(client.dio, client.serializers)
+          .postAuthRefresh(
+            postAuthRefreshRequest: PostAuthRefreshRequest(
+              (b) => b
+                ..refreshToken = credential.refreshToken
+                ..device = JsonObject(metadata.toJson()),
+            ),
+            cancelToken: cancelToken,
+          );
+      final data = resp.data;
+      if (data == null) throw const FormatException('刷新响应为空');
+      if (data.user.userId != credential.userId ||
+          data.deviceId != credential.deviceId) {
+        throw const FormatException('刷新会话身份不匹配');
+      }
+      return (
+        session: AuthSession(
+          accessToken: data.accessToken,
+          userId: data.user.userId,
+          deviceId: data.deviceId,
+        ),
+        refreshToken: data.refreshToken,
+        profile: CloudProfile(
+          userId: data.user.userId,
+          sesameNumber: data.user.sesameNumber,
+          displayName: data.user.displayName,
+          avatarUrl: data.user.avatarUrl,
+          avatarVersion: data.user.avatarVersion,
+          phone: data.user.phone,
+          gender: data.user.gender.name,
+        ),
+      );
+    } on DioException catch (error) {
+      // 本轮超时由内部取消触发：统一改写为超时类型，调用方据此重试或保留凭证。
+      if (error.type == DioExceptionType.cancel && cancelToken.isCancelled) {
+        throw DioException(
+          requestOptions: error.requestOptions,
+          response: error.response,
+          type: DioExceptionType.receiveTimeout,
+          error: TimeoutException('刷新请求超时', timeout),
+          message: '刷新请求超时',
+          stackTrace: error.stackTrace,
+        );
+      }
+      rethrow;
+    } finally {
+      timer.cancel();
+    }
+  }
+
+  /// 网络超时、连接失败与服务端 5xx 属于"本轮未完成"，可在宽限内重试；
+  /// 带业务状态的响应（401/400/403/429 等）已有明确含义，立即结束本轮。
+  bool _retryableRefreshFailure(DioException error) {
+    final status = error.response?.statusCode;
+    if (status != null) return status >= 500;
+    return switch (error.type) {
+      DioExceptionType.connectionTimeout ||
+      DioExceptionType.sendTimeout ||
+      DioExceptionType.receiveTimeout ||
+      DioExceptionType.connectionError ||
+      DioExceptionType.unknown => true,
+      _ => false,
+    };
   }
 
   /// 用待撤销凭证恢复临时认证，轮换材料落安全存储后再撤销服务端会话。
@@ -298,8 +387,8 @@ class AuthService {
       unsavedCredential = null;
       return SessionRevocationResult.revoked;
     } on DioException catch (error, stackTrace) {
-      // 刷新接口确认材料失效或格式非法时视为已撤销；普通 401 或撤销 401 继续重试。
-      if (refreshCredentialRejected(error)) {
+      // 刷新接口确认材料失效时视为已撤销；普通 401 或撤销 401 继续重试。
+      if (refreshCredentialConfirmedInvalid(error)) {
         return SessionRevocationResult.credentialInvalid;
       }
       logger.error(

@@ -14,6 +14,25 @@ class RequestIdInterceptor extends Interceptor {
   }
 }
 
+/// 认证请求使用独立的收包上限。
+///
+/// 业务请求的短收包上限适用于常规接口，但轮换回执在弱网中可能晚到：
+/// 服务端已经提交轮换时，过短的上限会把成功轮换误判为丢失，客户端因此
+/// 长期持有已作废的旧令牌。认证请求统一放宽到这个上限，仍受整轮重试预算约束。
+class AuthRequestTimeoutInterceptor extends Interceptor {
+  const AuthRequestTimeoutInterceptor({required this.receiveTimeout});
+
+  final Duration receiveTimeout;
+
+  @override
+  void onRequest(RequestOptions options, RequestInterceptorHandler handler) {
+    if (options.path.startsWith('/api/v1/auth/')) {
+      options.receiveTimeout = receiveTimeout;
+    }
+    handler.next(options);
+  }
+}
+
 /// 对 401 响应执行单飞刷新，并最多重放原请求一次。
 ///
 /// 设计意图：并发请求同时 401 时只发起一次 refresh（单飞），

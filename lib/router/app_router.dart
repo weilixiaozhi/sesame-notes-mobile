@@ -248,7 +248,15 @@ List<GoRoute> buildAppRoutes({Map<String, WidgetBuilder> stubs = const {}}) {
       Routes.aaMemberDetail,
       (state) => AaMemberDetailPage(args: state.extra as AaMemberDetailArgs),
     ),
-    plain(Routes.authLogin, (_) => const AuthPage()),
+    // 失效会话引导经 extra 传入保留账号与离开拦截标记；普通入口不传。
+    extraRoute(
+      Routes.authLogin,
+      (state) => AuthPage(
+        args: state.extra is AuthLoginArgs
+            ? state.extra as AuthLoginArgs
+            : null,
+      ),
+    ),
     plain(Routes.authRegister, (_) => const RegisterPage()),
     plain(Routes.profile, (_) => const ProfilePage()),
     plain(Routes.profileName, (_) => const EditNicknamePage()),

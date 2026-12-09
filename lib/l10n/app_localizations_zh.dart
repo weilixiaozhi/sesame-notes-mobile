@@ -709,6 +709,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get mineLanguageSettings => '语言设置';
 
   @override
+  String get mineDiagnosticsLogExport => '导出诊断日志';
+
+  @override
+  String get diagnosticsLogEmpty => '暂无可导出的日志';
+
+  @override
   String get languageTitle => '语言设置';
 
   @override
@@ -2569,6 +2575,21 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get authNoAccount => '还没有账号？立即注册';
+
+  @override
+  String get authSessionExpiredToast => '登录已失效，请重新登录';
+
+  @override
+  String get authSessionExpiredTitle => '登录已失效';
+
+  @override
+  String get authSessionExpiredLeaveMessage => '不登录账号将使用本地模式，之前云端数据将无法查看和使用';
+
+  @override
+  String get authSessionExpiredAcknowledge => '知道了';
+
+  @override
+  String get authSessionExpiredRelogin => '重新登录';
 
   @override
   String get authInvalidPhone => '请输入有效的手机号';
@@ -6412,6 +6433,12 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get mineLanguageSettings => '語言設定';
 
   @override
+  String get mineDiagnosticsLogExport => '匯出診斷日誌';
+
+  @override
+  String get diagnosticsLogEmpty => '暫無可匯出的日誌';
+
+  @override
   String get languageTitle => '語言設定';
 
   @override
@@ -8272,6 +8299,21 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get authNoAccount => '還沒有帳號？立即註冊';
+
+  @override
+  String get authSessionExpiredToast => '登入已失效，請重新登入';
+
+  @override
+  String get authSessionExpiredTitle => '登入已失效';
+
+  @override
+  String get authSessionExpiredLeaveMessage => '不登入帳號將使用本機模式，之前雲端資料將無法檢視與使用';
+
+  @override
+  String get authSessionExpiredAcknowledge => '知道了';
+
+  @override
+  String get authSessionExpiredRelogin => '重新登入';
 
   @override
   String get authInvalidPhone => '請輸入有效的手機號碼';

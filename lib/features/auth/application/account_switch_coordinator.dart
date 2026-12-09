@@ -9,6 +9,7 @@ import 'package:sesame_notes/shared/providers/database_providers.dart';
 import 'package:sesame_notes/shared/providers/cloud_ledger_download_providers.dart';
 import 'package:sesame_notes/core/storage/shared_preferences_provider.dart';
 import 'package:sesame_notes/infrastructure/account/auth_session.dart';
+import 'package:sesame_notes/infrastructure/account/jwt_expiry.dart';
 import 'package:sesame_notes/infrastructure/account/secure_account_store.dart';
 import 'package:sesame_notes/core/logging/logger_service.dart';
 import 'package:sesame_notes/features/auth/application/account_providers.dart';
@@ -110,6 +111,9 @@ class AccountSwitchCoordinator {
       userId: candidate.session.userId,
       deviceId: candidate.session.deviceId,
       refreshToken: candidate.refreshToken,
+      accessToken: candidate.session.accessToken,
+      accessExpiresAt: jwtExpiry(candidate.session.accessToken),
+      refreshedAt: DateTime.now(),
     );
     final gate = ref.read(syncGateProvider.notifier);
     ActiveCredential? revocation;

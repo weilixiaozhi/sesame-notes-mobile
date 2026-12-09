@@ -1,6 +1,7 @@
 import 'package:sesame_notes/features/fitness/presentation/widgets/fitness_settings_section.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sesame_notes/features/settings/presentation/app_update_dialog.dart';
 
 import 'package:go_router/go_router.dart';
@@ -12,6 +13,7 @@ import 'package:sesame_notes/theme/dimens.dart';
 
 import 'package:sesame_notes/features/ledgers/presentation/cloud_service_entry_tile.dart';
 import 'package:sesame_notes/features/ledgers/presentation/widgets/mine_page_header.dart';
+import 'package:sesame_notes/features/settings/application/diagnostics_log_actions.dart';
 import 'package:sesame_notes/l10n/app_localizations.dart';
 import 'package:sesame_notes/navigation/route_consts.dart';
 import 'package:sesame_notes/theme/icons/app_icons.dart';
@@ -98,6 +100,8 @@ class MinePage extends StatelessWidget {
                     ),
                   ),
                 ],
+                AppTokens.cardDivider(context),
+                const _DiagnosticsLogTile(),
               ],
             ),
           ),
@@ -132,5 +136,32 @@ class MinePage extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+/// 诊断日志导出入口：日志由用户主动分享，用于定位云端认证与同步问题。
+class _DiagnosticsLogTile extends ConsumerWidget {
+  const _DiagnosticsLogTile();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return AppListTile(
+      leading: AppIcons.share,
+      title: AppLocalizations.of(context).mineDiagnosticsLogExport,
+      onTap: () => _export(context, ref),
+    );
+  }
+
+  Future<void> _export(BuildContext context, WidgetRef ref) async {
+    final l10n = AppLocalizations.of(context);
+    try {
+      final exported = await ref.read(diagnosticsLogActionsProvider).export();
+      if (!context.mounted || exported) return;
+      showToast(context, l10n.diagnosticsLogEmpty);
+    } catch (_) {
+      // 具体失败原因由导出动作记录，页面只给出稳定提示。
+      if (!context.mounted) return;
+      showToast(context, l10n.commonOperationFailed);
+    }
   }
 }

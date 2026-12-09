@@ -31,6 +31,10 @@ import 'package:sesame_notes/shared/providers/database_providers.dart';
 import 'package:sesame_notes/providers/app_init_providers.dart';
 import 'package:sesame_notes/shared/providers/language_provider.dart';
 import 'package:sesame_notes/features/auth/application/security_providers.dart';
+import 'package:sesame_notes/features/auth/application/session_expiry_provider.dart';
+import 'package:sesame_notes/features/auth/presentation/login_page.dart';
+import 'package:sesame_notes/features/auth/presentation/phone_region_sheet.dart';
+import 'package:sesame_notes/navigation/route_consts.dart';
 import 'shared/widgets/app_content_shield.dart';
 import 'shared/widgets/primary_header.dart';
 import 'package:sesame_notes/features/auth/presentation/welcome_page.dart';
@@ -331,7 +335,61 @@ class _RootGate extends ConsumerWidget {
       );
     }
 
-    return const SesameNotesApp();
+    return const _ExpiredSessionPresenter(child: SesameNotesApp());
+  }
+}
+
+/// 失效会话的登录引导：主界面挂载后打开登录页并保留账号，同一状态只展示一次。
+class _ExpiredSessionPresenter extends ConsumerStatefulWidget {
+  const _ExpiredSessionPresenter({required this.child});
+
+  final Widget child;
+
+  @override
+  ConsumerState<_ExpiredSessionPresenter> createState() =>
+      _ExpiredSessionPresenterState();
+}
+
+class _ExpiredSessionPresenterState
+    extends ConsumerState<_ExpiredSessionPresenter> {
+  bool _presenting = false;
+
+  /// 状态出现时安排一次登录页展示；登录成功后状态由 provider 自动清除。
+  void _schedulePresentation() {
+    if (_presenting) return;
+    _presenting = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_presentLogin());
+    });
+  }
+
+  Future<void> _presentLogin() async {
+    final profile = ref.read(expiredSessionAccountProvider);
+    if (!mounted || profile == null) return;
+    final split = PhoneRegion.splitE164(profile.phone);
+    await GoRouter.of(context).pushNamed(
+      Routes.authLogin,
+      extra: AuthLoginArgs(
+        phone: split?.number,
+        region: split?.region,
+        expiredSession: true,
+      ),
+    );
+    // 登录页被系统回收等未确认的离开：不再重复拦截，按本地模式继续。
+    if (mounted && ref.read(expiredSessionAccountProvider) != null) {
+      ref.read(expiredSessionAccountProvider.notifier).dismiss();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final profile = ref.watch(expiredSessionAccountProvider);
+    if (profile == null) {
+      _presenting = false;
+    } else {
+      _schedulePresentation();
+    }
+    return widget.child;
   }
 }
 

@@ -18,6 +18,7 @@ import 'package:sesame_notes/infrastructure/account/secure_account_store.dart';
 import 'package:sesame_notes/data/db.dart';
 import 'package:sesame_notes/data/repositories/local/local_repository.dart';
 import 'package:sesame_notes/features/auth/application/account_providers.dart';
+import 'package:sesame_notes/features/auth/application/session_expiry_provider.dart';
 import 'package:sesame_notes/features/ledgers/application/ledger_actions.dart';
 import 'package:sesame_notes/shared/providers/account_state_provider.dart'
     show AccountStatus, currentAccountIdProvider;
@@ -119,6 +120,14 @@ void main() {
         apiClientProvider.overrideWithValue(client),
         secureAccountStoreProvider.overrideWithValue(
           SecureAccountStore(rawStore),
+        ),
+        // 立即重试：测试不等待生产退避间隔，重试次数与语义保持默认策略。
+        authRefreshRetryPolicyProvider.overrideWithValue(
+          const AuthRefreshRetryPolicy(
+            attemptTimeout: Duration(seconds: 2),
+            budget: Duration(seconds: 5),
+            delays: [Duration.zero, Duration.zero, Duration.zero],
+          ),
         ),
         databaseProvider.overrideWithValue(db),
         if (!useProductionRepository)
@@ -310,6 +319,8 @@ void main() {
     unawaited(container.read(accountStartupRefreshProvider.future));
     expect(container.read(accountStateProvider).status, AccountStatus.local);
     expect(adapter.paths, isEmpty);
+    // 从未登录过（没有资料缓存）不属于失效引导，不能弹重新登录。
+    expect(container.read(expiredSessionAccountProvider), isNull);
   });
 
   test('无凭证启动：隔离残留云端待办并清除记账初始化水位，本地账本保留', () async {
@@ -620,5 +631,103 @@ void main() {
       container.read(accountStateProvider).profile?.displayName,
       '芝麻仔000001',
     );
+  });
+
+  /// 构造只含 exp 的最小 JWT；签名段不参与本地过期判断。
+  String jwt(DateTime expiry) {
+    String segment(Map<String, Object?> value) =>
+        base64Url.encode(utf8.encode(jsonEncode(value))).replaceAll('=', '');
+    return '${segment({'alg': 'HS256'})}.'
+        '${segment({'exp': expiry.millisecondsSinceEpoch ~/ 1000})}.sig';
+  }
+
+  test('持久化 Access Token 仍有效时冷启动直接恢复会话，不发刷新请求', () async {
+    final accessToken = jwt(DateTime.now().add(const Duration(minutes: 10)));
+    await rawStore.write(
+      ActiveCredential(
+        userId: 'user-1',
+        deviceId: 'device-1',
+        refreshToken: 'old-refresh',
+        accessToken: accessToken,
+        accessExpiresAt: DateTime.now().add(const Duration(minutes: 10)),
+        refreshedAt: DateTime.now(),
+      ).encode(),
+    );
+    final prefs = await SharedPreferences.getInstance();
+    await CloudProfileCache(
+      prefs,
+    ).write(const CloudProfile(userId: 'user-1', displayName: '缓存昵称'));
+    adapter = _QueuedAdapter([
+      (status: 500, body: const {'code': 'INTERNAL_ERROR'}, error: null),
+    ]);
+    container = buildContainer();
+
+    await container.read(accountBootstrapProvider.future);
+
+    expect(container.read(authSessionProvider)?.accessToken, accessToken);
+    expect(container.read(accountStateProvider).isAuthenticated, isTrue);
+    expect(adapter.paths, isEmpty, reason: '有效会话不需要轮换');
+  });
+
+  test('持久化 Access Token 已过期时仍由后台刷新恢复会话', () async {
+    final expiredAt = DateTime.now().subtract(const Duration(minutes: 1));
+    await rawStore.write(
+      ActiveCredential(
+        userId: 'user-1',
+        deviceId: 'device-1',
+        refreshToken: 'old-refresh',
+        accessToken: jwt(expiredAt),
+        accessExpiresAt: expiredAt,
+      ).encode(),
+    );
+    adapter = _QueuedAdapter([
+      (status: 200, body: _sessionBody(), error: null),
+    ]);
+    container = buildContainer();
+
+    await container.read(accountBootstrapProvider.future);
+    expect(container.read(authSessionProvider), isNull, reason: '过期令牌不能恢复');
+    // 模拟应用确认必需初始化完成后的首次后台会话恢复。
+    unawaited(container.read(accountStartupRefreshProvider.future));
+    await flushUntil(() => container.read(authSessionProvider) != null);
+
+    expect(container.read(authSessionProvider)?.accessToken, 'new-access');
+    expect(adapter.paths, ['/api/v1/auth/refresh']);
+  });
+
+  test('有资料缓存但没有凭证：标记待重新登录而不是静默进入本地模式', () async {
+    final prefs = await SharedPreferences.getInstance();
+    await CloudProfileCache(prefs).write(
+      const CloudProfile(
+        userId: 'user-1',
+        displayName: '缓存昵称',
+        phone: '+8613800138000',
+      ),
+    );
+    adapter = _QueuedAdapter([
+      (status: 200, body: _sessionBody(), error: null),
+    ]);
+    container = buildContainer();
+
+    await container.read(accountBootstrapProvider.future);
+
+    final expired = container.read(expiredSessionAccountProvider);
+    expect(expired?.userId, 'user-1');
+    expect(expired?.phone, '+8613800138000');
+    expect(container.read(accountStateProvider).isAuthenticated, isFalse);
+    expect(adapter.paths, isEmpty, reason: '没有凭证时不发起任何刷新请求');
+  });
+
+  test('从未登录且没有资料缓存时不提示重新登录', () async {
+    adapter = _QueuedAdapter([
+      (status: 200, body: _sessionBody(), error: null),
+    ]);
+    container = buildContainer();
+
+    await container.read(accountBootstrapProvider.future);
+
+    expect(container.read(expiredSessionAccountProvider), isNull);
+    expect(container.read(accountStateProvider).isAuthenticated, isFalse);
+    expect(adapter.paths, isEmpty);
   });
 }

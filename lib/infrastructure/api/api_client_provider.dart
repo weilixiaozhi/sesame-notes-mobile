@@ -13,6 +13,7 @@ import 'package:sesame_notes/infrastructure/account/auth_session.dart';
 import 'package:sesame_notes/infrastructure/api/cloud_connection.dart';
 import 'package:sesame_notes/infrastructure/account/cloud_profile_cache.dart';
 import 'package:sesame_notes/infrastructure/account/device_identity.dart';
+import 'package:sesame_notes/infrastructure/account/jwt_expiry.dart';
 import 'package:sesame_notes/infrastructure/account/secure_account_store.dart';
 import 'package:sesame_notes/core/logging/logger_service.dart';
 import 'package:sesame_notes/core/network/request_deadline.dart';
@@ -107,6 +108,12 @@ final apiClientProvider = Provider<SesameApiClient>((ref) {
     ),
   );
   dio.interceptors.add(RequestIdInterceptor());
+  // 认证请求的收包上限单独放宽：业务接口的短上限会把晚到的轮换回执误判为丢失。
+  dio.interceptors.add(
+    AuthRequestTimeoutInterceptor(
+      receiveTimeout: ref.read(authRefreshRetryPolicyProvider).attemptTimeout,
+    ),
+  );
   dio.interceptors.add(
     AuthRefreshInterceptor(
       dio: dio,
@@ -156,6 +163,33 @@ final apiRequestDeadlineProvider = Provider<Duration>(
   (ref) => const Duration(seconds: 30),
 );
 
+/// 刷新重试策略：单次收包上限、整轮预算与重试间隔。
+///
+/// 整轮预算必须小于服务端 60 秒轮换宽限：服务端可能已轮换成功但回执丢失，
+/// 只要最后一件请求落在宽限内，旧令牌就能换回可用令牌而不必让用户重新登录。
+class AuthRefreshRetryPolicy {
+  const AuthRefreshRetryPolicy({
+    this.attemptTimeout = const Duration(seconds: 15),
+    this.budget = const Duration(seconds: 45),
+    this.delays = const [
+      Duration(seconds: 1),
+      Duration(seconds: 3),
+      Duration(seconds: 8),
+    ],
+  });
+
+  final Duration attemptTimeout;
+  final Duration budget;
+
+  /// 重试间隔；长度即最大重试次数。
+  final List<Duration> delays;
+}
+
+/// 测试可整体替换为立即重试，生产使用与宽限匹配的默认预算。
+final authRefreshRetryPolicyProvider = Provider<AuthRefreshRetryPolicy>(
+  (ref) => const AuthRefreshRetryPolicy(),
+);
+
 /// 凭证束存储装配（core API 层：刷新拦截器与协调器共用同一实例）。
 final secureAccountStoreProvider = Provider<SecureAccountStore>((ref) {
   return SecureAccountStore(
@@ -184,7 +218,7 @@ class AuthSessionNotifier extends Notifier<AuthSession?> {
   /// 登录身份代次在退出或更换账号设备时递增，令牌刷新保持不变。
   int get identityGeneration => _identityGeneration;
 
-  /// 初始化为未登录状态，Access Token 不做持久化恢复。
+  /// 初始化为未登录状态；冷启动由账号恢复用持久化的 Access Token 重建会话。
   @override
   AuthSession? build() {
     ref.onDispose(() {
@@ -283,6 +317,9 @@ class AuthSessionNotifier extends Notifier<AuthSession?> {
         userId: refreshed.session.userId,
         deviceId: refreshed.session.deviceId,
         refreshToken: refreshed.refreshToken,
+        accessToken: refreshed.session.accessToken,
+        accessExpiresAt: jwtExpiry(refreshed.session.accessToken),
+        refreshedAt: DateTime.now(),
       );
       if (!_isCurrent(generation)) return '';
       final current = await store.load();
@@ -326,16 +363,22 @@ class AuthSessionNotifier extends Notifier<AuthSession?> {
         return '';
       }
       // 网络、限流、5xx、403 与无业务码的 401 只表示本轮不可用，保留凭证等待重试。
-      if (!refreshCredentialUnusable(error) || credential == null) {
+      if (!refreshCredentialConfirmedInvalid(error) || credential == null) {
         logger.warning(
           'AuthRefresh',
           '刷新暂不可用，保留凭证与会话待重试',
-          safeErrorSummary(error),
+          _refreshFailureDiagnostics(error, credential),
         );
         rethrow;
       }
       await _expireCredential(credential, generation, config);
-      logger.error('AuthRefresh', '认证失效，请重新登录', error, stackTrace);
+      // 诊断摘要只含请求定位与时间差，任何令牌内容都不进入日志。
+      logger.error(
+        'AuthRefresh',
+        '认证失效，请重新登录 | ${_refreshFailureDiagnostics(error, credential)}',
+        error,
+        stackTrace,
+      );
       rethrow;
     } catch (error, stackTrace) {
       logger.error(
@@ -433,18 +476,6 @@ class AuthSessionNotifier extends Notifier<AuthSession?> {
         .setBearerAuth('bearerAuth', session.accessToken);
   }
 
-  /// 轮换 Access Token，同时保留当前用户与设备身份。
-  void updateToken(String accessToken) {
-    final current = state;
-    if (current == null) return;
-    state = AuthSession(
-      accessToken: accessToken,
-      userId: current.userId,
-      deviceId: current.deviceId,
-    );
-    ref.read(apiClientProvider).setBearerAuth('bearerAuth', accessToken);
-  }
-
   /// 清除内存会话和生成客户端持有的 Bearer Token。
   void signOut() {
     _identityGeneration++;
@@ -454,6 +485,30 @@ class AuthSessionNotifier extends Notifier<AuthSession?> {
     state = null;
     ref.read(apiClientProvider).removeBearerAuth('bearerAuth');
   }
+}
+
+/// 刷新失败的诊断摘要：传输类型、业务码、服务端请求编号、设备指针与距上次
+/// 成功刷新的时长。
+///
+/// 只记录定位所需的事实，不包含任何 Access Token 或 Refresh Token 内容。
+String _refreshFailureDiagnostics(
+  DioException error,
+  ActiveCredential? credential,
+) {
+  final body = error.response?.data;
+  final bodyCode = body is Map ? body['code'] : null;
+  final bodyRequestId = body is Map ? body['request_id'] : null;
+  final headerRequestId = error.response?.headers.value('x-request-id');
+  final lastRefresh = credential?.refreshedAt;
+  final sinceLastRefresh = lastRefresh == null
+      ? 'unknown'
+      : '${DateTime.now().difference(lastRefresh).inSeconds}s';
+  return 'type=${error.type.name} '
+      'status=${error.response?.statusCode ?? 'none'} '
+      'code=${bodyCode ?? 'unknown'} '
+      'request_id=${bodyRequestId ?? headerRequestId ?? 'unknown'} '
+      'device_id=${credential?.deviceId ?? 'unknown'} '
+      'since_last_refresh=$sinceLastRefresh';
 }
 
 /// 提供注册和登录共用的持久化设备标识。
@@ -470,10 +525,14 @@ final Provider<AuthService> authServiceProvider = Provider<AuthService>((ref) {
   final client = ref.watch(apiClientProvider);
   final identity = ref.watch(deviceIdentityProvider);
   final config = ref.watch(apiConfigProvider);
+  final retryPolicy = ref.watch(authRefreshRetryPolicyProvider);
   return AuthService(
     client: client,
     identity: identity,
     isCurrent: () =>
         ref.mounted && identical(ref.read(apiConfigProvider), config),
+    refreshAttemptTimeout: retryPolicy.attemptTimeout,
+    refreshRetryBudget: retryPolicy.budget,
+    refreshRetryDelays: retryPolicy.delays,
   );
 });

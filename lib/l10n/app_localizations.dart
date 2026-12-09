@@ -1396,6 +1396,18 @@ abstract class AppLocalizations {
   /// **'Language Settings'**
   String get mineLanguageSettings;
 
+  /// No description provided for @mineDiagnosticsLogExport.
+  ///
+  /// In en, this message translates to:
+  /// **'Export Diagnostic Logs'**
+  String get mineDiagnosticsLogExport;
+
+  /// No description provided for @diagnosticsLogEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No logs to export'**
+  String get diagnosticsLogEmpty;
+
   /// No description provided for @languageTitle.
   ///
   /// In en, this message translates to:
@@ -4891,6 +4903,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'No account? Register now'**
   String get authNoAccount;
+
+  /// No description provided for @authSessionExpiredToast.
+  ///
+  /// In en, this message translates to:
+  /// **'Session expired. Please sign in again.'**
+  String get authSessionExpiredToast;
+
+  /// No description provided for @authSessionExpiredTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Session expired'**
+  String get authSessionExpiredTitle;
+
+  /// No description provided for @authSessionExpiredLeaveMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Without signing in, the app uses local mode and your cloud data will be unavailable.'**
+  String get authSessionExpiredLeaveMessage;
+
+  /// No description provided for @authSessionExpiredAcknowledge.
+  ///
+  /// In en, this message translates to:
+  /// **'Got it'**
+  String get authSessionExpiredAcknowledge;
+
+  /// No description provided for @authSessionExpiredRelogin.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in again'**
+  String get authSessionExpiredRelogin;
 
   /// No description provided for @authInvalidPhone.
   ///

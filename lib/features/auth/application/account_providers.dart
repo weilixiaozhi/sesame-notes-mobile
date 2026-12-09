@@ -8,6 +8,7 @@ export 'package:sesame_notes/infrastructure/account/cloud_profile_cache.dart'
 import 'package:drift/drift.dart' as d; // & 表达式运算符（drift 扩展）
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:sesame_notes/features/auth/application/session_expiry_provider.dart';
 import 'package:sesame_notes/infrastructure/api/api_client_provider.dart';
 import 'package:sesame_notes/data/db.dart';
 import 'package:sesame_notes/core/logging/logger_service.dart';
@@ -75,17 +76,20 @@ final accountBootstrapProvider = FutureProvider<void>((ref) async {
           stackTrace,
         );
       }
-      await isolateCloudDataOnAuthFailure(ref);
+      await _enterLocalMode(ref);
       return;
     }
     // 凭证已被替换或已不存在，失效事实不再对应当前登录态。
     await store.clearInvalidCredential();
   }
   if (credential == null) {
-    // 未登录启动时同样只做隔离：云端账本按账号域不可访问（含当前账本回落），
-    // 待推送变更保留在队列里，同账号重新登录后继续补推，不做任何内容删除。
-    await isolateCloudDataOnAuthFailure(ref);
+    await _enterLocalMode(ref);
     return;
+  }
+  // 持久化的 Access Token 仍有效时直接恢复内存会话，冷启动不再强制轮换一次。
+  final session = credential.restorableSession();
+  if (session != null) {
+    ref.read(authSessionProvider.notifier).signIn(session);
   }
   // 修复历史遗留的无归属变更：父本确为当前账号云本的队列行认领后继续同步。
   try {
@@ -111,6 +115,20 @@ final accountBootstrapProvider = FutureProvider<void>((ref) async {
         .restorePending(userId: credential.userId);
   }
 });
+
+/// 未登录启动的统一收尾：隔离账号域数据，并在存在资料缓存时提示重新登录。
+///
+/// 资料缓存只在登录/刷新成功时写入，且主动退出会清除它；因此「有缓存但
+/// 没有凭证」只能是被动失效，必须让用户看到重新登录入口而不是静默降级。
+Future<void> _enterLocalMode(Ref ref) async {
+  final cached = ref.read(cloudProfileCacheProvider).readLastProfile();
+  if (cached != null) {
+    ref.read(expiredSessionAccountProvider.notifier).show(cached);
+  }
+  // 未登录启动只做隔离：云端账本按账号域不可访问（含当前账本回落），
+  // 待推送变更保留在队列里，同账号重新登录后继续补推，不做任何内容删除。
+  await isolateCloudDataOnAuthFailure(ref);
+}
 
 /// 后台恢复收尾：登出标记撤销与待发布本地副本恢复。
 ///

@@ -26,6 +26,9 @@ import 'package:sesame_notes/sync/sync_service.dart';
 import '../../helpers/realtime_test_stub.dart';
 import '../../helpers/bound_ledger_seed.dart';
 
+/// 刷新策略在一次业务刷新内的 HTTP 尝试次数：1 次首试 + 3 次重试。
+const _attemptsPerRefresh = 4;
+
 /// 使用内存凭证覆盖安全存储，避免测试触碰真实账号。
 class _MemoryStore implements SecureStore {
   String? value;
@@ -145,6 +148,14 @@ void main() {
             invalidCredentialStore: rawInvalid,
           ),
         ),
+        // 立即重试：测试不等待生产退避间隔，重试次数与语义保持默认策略。
+        authRefreshRetryPolicyProvider.overrideWithValue(
+          const AuthRefreshRetryPolicy(
+            attemptTimeout: Duration(seconds: 2),
+            budget: Duration(seconds: 5),
+            delays: [Duration.zero, Duration.zero, Duration.zero],
+          ),
+        ),
         databaseProvider.overrideWithValue(db),
         repositoryProvider.overrideWithValue(repo),
         syncServiceProvider.overrideWithValue(sync),
@@ -165,13 +176,18 @@ void main() {
       }
       var refreshCalls = 0;
       final firstAttempt = Completer<void>();
+      final startupRoundFinished = Completer<void>();
       container.read(apiClientProvider).dio.httpClientAdapter = _Adapter((
         options,
       ) {
         expect(options.path, '/api/v1/auth/refresh');
         refreshCalls++;
-        if (refreshCalls == 1) {
-          firstAttempt.complete();
+        // 启动刷新整轮（含重试）都不可用，模拟持续断网直到用户手动下拉。
+        if (refreshCalls == 1) firstAttempt.complete();
+        if (refreshCalls <= _attemptsPerRefresh) {
+          if (refreshCalls == _attemptsPerRefresh) {
+            startupRoundFinished.complete();
+          }
           throw DioException(
             requestOptions: options,
             type: DioExceptionType.connectionTimeout,
@@ -183,6 +199,7 @@ void main() {
       // 必需本地初始化完成后，由就绪生命周期触发会话恢复。
       unawaited(container.read(accountStartupRefreshProvider.future));
       await firstAttempt.future;
+      await startupRoundFinished.future;
       await _settle();
       expect(container.read(authSessionProvider), isNull);
       expect(container.read(accountStateProvider).isAuthenticated, isTrue);
@@ -194,7 +211,7 @@ void main() {
 
       expect(result.ok, isTrue);
       expect(result.refreshOutcome, DataRefreshOutcome.cloudSynced);
-      expect(refreshCalls, 2);
+      expect(refreshCalls, _attemptsPerRefresh + 1, reason: '整轮失败后再由下拉恢复');
       expect(container.read(authSessionProvider)?.accessToken, 'new-access');
       expect(
         container.read(accountStateProvider).profile?.displayName,
@@ -273,7 +290,11 @@ void main() {
       );
       await _settle();
 
-      expect(refreshCalls, 2, reason: '两次请求均应真正尝试刷新，不得提前退出或误登出');
+      expect(
+        refreshCalls,
+        (status >= 500 ? _attemptsPerRefresh : 1) * 2,
+        reason: '两次请求都应真正尝试刷新，不得提前退出或误登出',
+      );
       expect(raw.value, contains('old-refresh'));
       expect(container.read(authSessionProvider)?.accessToken, 'expired');
       expect(container.read(accountStateProvider).isAuthenticated, isTrue);
@@ -309,7 +330,6 @@ void main() {
   for (final scenario in [
     (name: '服务端明确判定凭证失效', body: rejectedBody(401, 'INVALID_REFRESH_TOKEN')),
     (name: '服务端判定缺少刷新令牌', body: rejectedBody(401, 'REFRESH_TOKEN_REQUIRED')),
-    (name: '刷新返回 400 校验错误', body: rejectedBody(400, 'VALIDATION_ERROR')),
   ]) {
     test('${scenario.name}时清除本地凭证并登出', () async {
       restorePendingIdentity();
@@ -333,6 +353,32 @@ void main() {
       expect(rawMarkers.value, isNull, reason: '服务端已确认凭证失效，没有可撤销材料');
     });
   }
+
+  test('刷新返回 400 校验错误不按凭证失效处理，凭证与会话保留', () async {
+    restorePendingIdentity();
+    var refreshCalls = 0;
+    container.read(apiClientProvider).dio.httpClientAdapter = _Adapter((
+      options,
+    ) {
+      if (options.path == '/api/v1/auth/refresh') {
+        refreshCalls++;
+        return rejectedBody(400, 'VALIDATION_ERROR');
+      }
+      return _response(401);
+    });
+
+    await expectLater(
+      container.read(authSessionProvider.notifier).refresh(),
+      throwsA(isA<DioException>()),
+    );
+    await _settle();
+
+    expect(refreshCalls, 1, reason: '400 是明确业务响应，不属于可重试失败');
+    expect(raw.value, contains('old-refresh'));
+    expect(rawInvalid.value, isNull);
+    expect(container.read(authSessionProvider)?.accessToken, 'expired');
+    expect(container.read(accountStateProvider).isAuthenticated, isTrue);
+  });
 
   test('网关 401 无业务码保留凭证与会话，按可重试处理', () async {
     restorePendingIdentity();

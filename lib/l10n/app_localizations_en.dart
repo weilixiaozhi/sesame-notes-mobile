@@ -730,6 +730,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get mineLanguageSettings => 'Language Settings';
 
   @override
+  String get mineDiagnosticsLogExport => 'Export Diagnostic Logs';
+
+  @override
+  String get diagnosticsLogEmpty => 'No logs to export';
+
+  @override
   String get languageTitle => 'Language Settings';
 
   @override
@@ -2640,6 +2646,23 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get authNoAccount => 'No account? Register now';
+
+  @override
+  String get authSessionExpiredToast =>
+      'Session expired. Please sign in again.';
+
+  @override
+  String get authSessionExpiredTitle => 'Session expired';
+
+  @override
+  String get authSessionExpiredLeaveMessage =>
+      'Without signing in, the app uses local mode and your cloud data will be unavailable.';
+
+  @override
+  String get authSessionExpiredAcknowledge => 'Got it';
+
+  @override
+  String get authSessionExpiredRelogin => 'Sign in again';
 
   @override
   String get authInvalidPhone => 'Please enter a valid phone number';
