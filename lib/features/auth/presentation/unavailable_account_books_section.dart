@@ -7,12 +7,11 @@ import 'package:sesame_notes/l10n/app_localizations.dart';
 import 'package:sesame_notes/shared/providers/unavailable_account_books_provider.dart';
 import 'package:sesame_notes/shared/widgets/app_dialog.dart';
 import 'package:sesame_notes/shared/widgets/app_primary_button.dart';
-import 'package:sesame_notes/shared/widgets/app_radio_tile.dart';
 import 'package:sesame_notes/shared/widgets/book_overview_card.dart';
 import 'package:sesame_notes/shared/widgets/toast.dart';
 import 'package:sesame_notes/theme/dimens.dart';
 
-/// 已退出账号的云端本只读展示：置灰、不可选中，避免误以为还能打开。
+/// 已退出账号的云端本只读展示：置灰、不可点击，避免误以为还能选中。
 class UnavailableAccountBookTiles extends ConsumerWidget {
   const UnavailableAccountBookTiles({super.key, required this.domain});
 
@@ -28,19 +27,15 @@ class UnavailableAccountBookTiles extends ConsumerWidget {
     return Column(
       children: [
         for (final book in books)
-          Opacity(
-            opacity: 0.55,
-            child: AppRadioTile(
-              title: book.name,
-              selected: false,
-              // 无账号归属的云端本不可打开，也不参与当前本选择。
-              onTap: null,
-              subtitle: Text(
-                book.accountLabel == null
-                    ? l10n.unavailableCloudBooksSubtitle
-                    : '${book.accountLabel} · '
-                          '${l10n.unavailableCloudBooksSubtitle}',
-              ),
+          // 清理入口按整域处理，残留本不参与单选，不展示单选指示器。
+          ListTile(
+            enabled: false,
+            title: Text(book.name),
+            subtitle: Text(
+              book.accountLabel == null
+                  ? l10n.unavailableCloudBooksSubtitle
+                  : '${book.accountLabel} · '
+                        '${l10n.unavailableCloudBooksSubtitle}',
             ),
           ),
       ],
