@@ -516,7 +516,40 @@ void main() {
     );
   });
 
-  test('登录B清理无凭证残留的A账号域，同账号重登仍完整保留', () async {
+  test('无凭证后同账号重新登录完整保留旧账号域', () async {
+    await seedAccountA();
+    await rawStore.delete();
+    container.read(accountStateProvider.notifier).signOut();
+    final ok = await container
+        .read(accountSwitchCoordinatorProvider)
+        .commitLogin(
+          candidate: CandidateSession(
+            session: const AuthSession(
+              accessToken: 'token-a2',
+              userId: userA,
+              deviceId: 'device-a',
+            ),
+            refreshToken: 'refresh-a2',
+            profile: const CloudProfile(
+              userId: userA,
+              sesameNumber: '111111111',
+              displayName: 'A',
+            ),
+          ),
+          onReconnect: null,
+        );
+    expect(ok, isTrue);
+    expect(await repo.getLedgerById('ledger-a'), isNotNull);
+    expect(
+      await (db.select(db.syncChanges)
+            ..where((c) => c.ledgerId.equals('ledger-a') & c.pushedAt.isNull()))
+          .get(),
+      hasLength(1),
+      reason: '同账号重新登录必须完整保留离线待推送变更',
+    );
+  });
+
+  test('登录B清理无凭证残留的A账号域', () async {
     await seedAccountA();
     final prefs = await SharedPreferences.getInstance();
     final cache = CloudProfileCache(prefs);
