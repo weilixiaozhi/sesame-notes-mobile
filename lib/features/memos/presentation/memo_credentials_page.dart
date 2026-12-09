@@ -18,6 +18,7 @@ import '../../../shared/widgets/toast.dart';
 import '../../../theme/colors.dart';
 import '../../../theme/dimens.dart';
 import '../../../theme/icons/app_icons.dart';
+import '../../../theme/typography.dart';
 import '../application/memo_providers.dart';
 import '../application/memo_actions.dart';
 import 'memo_detail_sheet.dart';
@@ -149,6 +150,28 @@ class _MemoCredentialsPageState extends ConsumerState<MemoCredentialsPage> {
     }
   });
 
+  /// 复选态导出：把当前选中的卡片交给导出弹层，导出范围为选中条目。
+  Future<void> _exportSelected() async {
+    if (_selection.count == 0) return;
+    await showCredentialExportSheet(context, entryIds: _selection.selectedIds);
+  }
+
+  /// 复选栏导出入口：与栏内全选、删除沿用同一紧凑文字按钮规格。
+  Widget _exportAction(AppLocalizations l) => TextButton(
+    onPressed: _ordering || _selection.count == 0 ? null : _exportSelected,
+    style: TextButton.styleFrom(
+      foregroundColor: AppTokens.textLink(context),
+      disabledForegroundColor: AppTokens.textDisabled(context),
+      padding: const EdgeInsets.symmetric(horizontal: AppDimens.p8),
+      minimumSize: const Size(0, AppDimens.p40),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      textStyle: AppTextTokens.body(
+        context,
+      ).copyWith(fontWeight: FontWeight.w600),
+    ),
+    child: Text(l.memoExport),
+  );
+
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
@@ -180,26 +203,6 @@ class _MemoCredentialsPageState extends ConsumerState<MemoCredentialsPage> {
                   onPressed: () => openMemoCredentialEditor(context, ref),
                 ),
               ],
-            )
-          // 嵌入业务壳时没有页内标题栏，导出入口固定在列表上方并右对齐。
-          else
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                AppDimens.domainPageInset,
-                0,
-                AppDimens.p8,
-                0,
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  TextButton.icon(
-                    onPressed: () => showCredentialExportSheet(context),
-                    icon: const Icon(AppIcons.share, size: AppDimens.icon16),
-                    label: Text(l.memoExport),
-                  ),
-                ],
-              ),
             ),
           Expanded(
             child: bookId == null
@@ -277,6 +280,8 @@ class _MemoCredentialsPageState extends ConsumerState<MemoCredentialsPage> {
                                     required onLongPress,
                                   }) => MemoEntryTile(
                                     entry: entry,
+                                    // 账号卡片内容已足够辨识，行尾不再重复日期时间。
+                                    showTrailingDate: false,
                                     selectionMode: selecting,
                                     selected: selected,
                                     onSelectionChanged: onSelectionChanged,
@@ -303,6 +308,8 @@ class _MemoCredentialsPageState extends ConsumerState<MemoCredentialsPage> {
           ? AppSelectionActionBar(
               controller: _selection,
               onDelete: _confirmDeleteSelected,
+              // 导出入口只在复选态出现，导出范围跟随当前选中项。
+              actions: [_exportAction(l)],
               busy: _ordering,
               hint: _selection.availableIds.length > 1
                   ? l.memoReorderHint

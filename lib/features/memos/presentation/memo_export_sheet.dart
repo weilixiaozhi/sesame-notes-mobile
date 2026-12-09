@@ -25,7 +25,7 @@ String memoExportFormatLabel(MemoDocumentFormat format, AppLocalizations l) =>
       MemoDocumentFormat.png => l.memoPng,
     };
 
-/// 账号密码导出选择：未手动改动时默认全选本内全部记录。
+/// 导出选择的记录 id：空值表示整本导出，否则只保留仍在本内的所选记录。
 Set<String> memoCredentialExportSelection(
   Iterable<MemoEntry> entries,
   Set<String>? selection,
@@ -43,9 +43,16 @@ Future<void> showMemoExportSheet(
   child: _MemoExportSheet(entry: entry),
 );
 
-/// 打开当前账号密码本的导出弹层：默认勾选本内全部记录后批量导出。
-Future<void> showCredentialExportSheet(BuildContext context) =>
-    showAppSheet<void>(context: context, child: const _CredentialExportSheet());
+/// 打开当前账号密码本的导出弹层：只选格式，范围由列表复选态或整本决定。
+///
+/// [entryIds] 传入时导出这些选中记录，省略时导出当前本内全部记录。
+Future<void> showCredentialExportSheet(
+  BuildContext context, {
+  Set<String>? entryIds,
+}) => showAppSheet<void>(
+  context: context,
+  child: _CredentialExportSheet(entryIds: entryIds),
+);
 
 /// 导出格式单选：单篇与账号密码导出共用同一组格式和 Markdown 说明。
 class _MemoExportFormatList extends StatelessWidget {
@@ -285,9 +292,12 @@ class _MemoExportSheetState extends _MemoExportFlowState<_MemoExportSheet> {
   }
 }
 
-/// 当前账号密码本的批量导出：默认全选，可逐条调整后生成分享。
+/// 当前账号密码本的批量导出：导出范围已由列表复选态确定，弹层只选格式。
 class _CredentialExportSheet extends ConsumerStatefulWidget {
-  const _CredentialExportSheet();
+  const _CredentialExportSheet({this.entryIds});
+
+  /// 列表复选栏传入的导出范围；空值表示导出当前本内全部记录。
+  final Set<String>? entryIds;
 
   @override
   ConsumerState<_CredentialExportSheet> createState() =>
@@ -296,30 +306,16 @@ class _CredentialExportSheet extends ConsumerStatefulWidget {
 
 class _CredentialExportSheetState
     extends _MemoExportFlowState<_CredentialExportSheet> {
-  /// 手动调整后的选择集合；空值表示沿用默认全选。
-  Set<String>? _selection;
-
-  /// 勾选变化基于本内全部记录重算，列表刷新不会丢失已调整的选择。
-  void _toggle(String id, bool checked, List<MemoEntry> entries) {
-    final next = memoCredentialExportSelection(entries, _selection);
-    if (checked) {
-      next.add(id);
-    } else {
-      next.remove(id);
-    }
-    setState(() => _selection = next);
-  }
-
-  /// 导出前重新读取当前本与完整记录集，避免弹层打开后目录变化。
+  /// 导出前重新读取当前本与完整记录集，目录或选中项变化时只导出仍有效的记录。
   @override
   Future<void> onExport() async {
     final book = ref.read(currentCredentialBookProvider).value;
     if (book == null) return;
+    if (!book.isComplete || book.isStale) return;
     final entries =
         ref.read(memoExportEntriesProvider(book.id)).value ??
         const <MemoEntry>[];
-    if (!book.isComplete || book.isStale) return;
-    final selected = memoCredentialExportSelection(entries, _selection);
+    final selected = memoCredentialExportSelection(entries, widget.entryIds);
     if (selected.isEmpty) return;
     final l = AppLocalizations.of(context);
     await runExport(
@@ -357,16 +353,13 @@ class _CredentialExportSheetState
     final entries = bookReady
         ? entriesState?.value ?? const <MemoEntry>[]
         : const <MemoEntry>[];
-    final selected = memoCredentialExportSelection(entries, _selection);
+    final selected = memoCredentialExportSelection(entries, widget.entryIds);
     final canExport =
-        bookReady &&
-        entriesState?.hasValue == true &&
-        entries.isNotEmpty &&
-        selected.isNotEmpty;
+        bookReady && entriesState?.hasValue == true && selected.isNotEmpty;
     return AppSheet(
       title: l.memoExport,
       footer: buildFooter(l, enabled: canExport),
-      child: _content(l, bookState, book, entriesState, entries, selected),
+      child: _content(l, bookState, book, entriesState, selected),
     );
   }
 
@@ -376,7 +369,6 @@ class _CredentialExportSheetState
     AsyncValue<MemoBook?> bookState,
     MemoBook? book,
     AsyncValue<List<MemoEntry>>? entriesState,
-    List<MemoEntry> entries,
     Set<String> selected,
   ) {
     if (bookState.hasError) {
@@ -399,55 +391,18 @@ class _CredentialExportSheetState
         onRetry: () => ref.invalidate(memoExportEntriesProvider(book.id)),
       );
     }
-    if (entries.isEmpty) return AppEmpty(text: l.memoNoEntries);
+    if (selected.isEmpty) return AppEmpty(text: l.memoNoEntries);
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          children: [
-            TextButton(
-              onPressed: busy ? null : () => setState(() => _selection = null),
-              child: Text(l.categoryTemplateSelectAll),
-            ),
-            TextButton(
-              onPressed: busy
-                  ? null
-                  : () => setState(() => _selection = <String>{}),
-              child: Text(l.categoryTemplateDeselectAll),
-            ),
-            const Spacer(),
-            Text(
-              l.memoSelectedEntries(selected.length),
-              style: AppTextTokens.label(
-                context,
-              ).copyWith(color: AppTokens.textSecondary(context)),
-            ),
-          ],
-        ),
-        Flexible(
-          child: ListView.builder(
-            shrinkWrap: true,
-            itemCount: entries.length,
-            itemBuilder: (context, index) {
-              final entry = entries[index];
-              return CheckboxListTile(
-                title: Text(entry.title.isEmpty ? l.memoUntitled : entry.title),
-                value: selected.contains(entry.id),
-                onChanged: busy
-                    ? null
-                    : (value) => _toggle(entry.id, value == true, entries),
-              );
-            },
-          ),
-        ),
-        const SizedBox(height: AppDimens.p8),
         Text(
-          l.memoSelectFormat,
+          l.memoSelectedEntries(selected.length),
           style: AppTextTokens.body(
             context,
-          ).copyWith(fontWeight: FontWeight.w600),
+          ).copyWith(color: AppTokens.textSecondary(context)),
         ),
+        const SizedBox(height: AppDimens.p8),
         _MemoExportFormatList(
           selected: format,
           onChanged: busy

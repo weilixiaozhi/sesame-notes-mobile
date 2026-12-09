@@ -15,7 +15,7 @@ MemoEntry _entry(String id) => MemoEntry(
   updatedAt: DateTime.utc(2026, 12, 8),
 );
 
-/// 导出弹层共用的纯逻辑：格式显示名与账号密码默认全选。
+/// 导出弹层共用的纯逻辑：格式显示名与账号密码导出范围。
 void main() {
   final en = lookupAppLocalizations(const Locale('en'));
   final zh = lookupAppLocalizations(const Locale('zh'));
@@ -33,12 +33,12 @@ void main() {
     );
   });
 
-  test('账号密码导出未手动调整时默认全选本内全部记录', () {
+  test('未指定导出范围时导出本内全部记录', () {
     final entries = [_entry('a'), _entry('b'), _entry('c')];
     expect(memoCredentialExportSelection(entries, null), {'a', 'b', 'c'});
   });
 
-  test('手动选择只保留仍在本内的记录，空选择不参与导出', () {
+  test('指定导出范围时只保留仍在本内的记录，空范围不参与导出', () {
     final entries = [_entry('a'), _entry('b')];
     expect(memoCredentialExportSelection(entries, {'b'}), {'b'});
     expect(memoCredentialExportSelection(entries, {'removed'}), isEmpty);

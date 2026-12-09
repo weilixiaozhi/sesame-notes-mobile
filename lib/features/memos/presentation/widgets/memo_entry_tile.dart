@@ -21,6 +21,7 @@ class MemoEntryTile extends StatelessWidget {
     this.selectionMode = false,
     this.selected = false,
     this.onSelectionChanged,
+    this.showTrailingDate = true,
   });
 
   final MemoEntry entry;
@@ -31,6 +32,9 @@ class MemoEntryTile extends StatelessWidget {
   final bool selectionMode;
   final bool selected;
   final VoidCallback? onSelectionChanged;
+
+  /// 明细行右侧日期时间：日历与普通列表需要，账号密码本列表只需卡片内容。
+  final bool showTrailingDate;
 
   /// 卡片显示名称与前两个字段，普通笔记按标题和日期摘要两行排列。
   @override
@@ -133,23 +137,25 @@ class MemoEntryTile extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
               ),
       ),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Flexible(
-            child: Text(
-              (CalendarEntryScope.active(context)
-                      ? DateFormat.Hm(l.localeName)
-                      : DateFormat.yMd(l.localeName).add_Hm())
-                  .format(edited),
-              style: AppTextTokens.dateSecondary(context),
-              maxLines: 1,
-              softWrap: false,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-        ],
-      ),
+      trailing: showTrailingDate
+          ? Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: Text(
+                    (CalendarEntryScope.active(context)
+                            ? DateFormat.Hm(l.localeName)
+                            : DateFormat.yMd(l.localeName).add_Hm())
+                        .format(edited),
+                    style: AppTextTokens.dateSecondary(context),
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            )
+          : null,
       onTap: selectionMode ? onSelectionChanged : onTap,
       onLongPress: selectionMode ? null : onLongPress,
     );
