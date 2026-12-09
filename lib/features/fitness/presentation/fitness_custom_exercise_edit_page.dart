@@ -1,6 +1,8 @@
 import 'package:sesame_notes/features/fitness/application/fitness_actions.dart';
 import 'package:sesame_notes/core/logging/logger_service.dart';
 import 'package:sesame_notes/shared/providers/fitness_builtin_catalog_provider.dart';
+import 'package:sesame_notes/shared/providers/fitness_space_provider.dart';
+import 'package:sesame_notes/shared/widgets/account_scoped_editor_gate.dart';
 import 'package:sesame_notes/data/models/fitness_catalog.dart';
 import 'package:sesame_notes/data/models/fitness_catalog_snapshot.dart';
 import 'package:sesame_notes/utils/text_validation.dart';
@@ -184,7 +186,9 @@ class _EditState extends ConsumerState<FitnessCustomExerciseEditPage> {
     final l = AppLocalizations.of(context);
     final catalog = ref.watch(fitnessCatalogSnapshotProvider);
     final taxonomies = catalog.value?.taxonomies;
-    return Scaffold(
+    // 自定义动作固定写入打开时的训练空间，空间归属决定是否为账号域。
+    final space = ref.watch(currentFitnessSpaceProvider).value;
+    final content = Scaffold(
       body: Column(
         children: [
           PrimaryHeader(
@@ -290,6 +294,10 @@ class _EditState extends ConsumerState<FitnessCustomExerciseEditPage> {
           ),
         ],
       ),
+    );
+    return AccountScopedEditorGate(
+      enabled: space?.isCloud ?? true,
+      child: content,
     );
   }
 }

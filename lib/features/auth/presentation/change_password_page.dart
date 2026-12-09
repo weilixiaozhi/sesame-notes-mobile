@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sesame_notes/core/logging/logger_service.dart';
 import 'package:sesame_notes/features/auth/application/auth_actions.dart';
 import 'package:sesame_notes/l10n/app_localizations.dart';
+import 'package:sesame_notes/shared/widgets/account_scoped_editor_gate.dart';
 import 'package:sesame_notes/shared/widgets/widgets.dart';
 import 'package:sesame_notes/utils/text_validation.dart';
 import 'package:sesame_notes/theme/colors.dart';
@@ -116,7 +117,7 @@ class _ChangePasswordPageState extends ConsumerState<ChangePasswordPage> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    return Scaffold(
+    final content = Scaffold(
       backgroundColor: AppTokens.scaffoldBackground(context),
       body: Column(
         children: [
@@ -195,5 +196,6 @@ class _ChangePasswordPageState extends ConsumerState<ChangePasswordPage> {
         ],
       ),
     );
+    return AccountScopedEditorGate(enabled: true, child: content);
   }
 }

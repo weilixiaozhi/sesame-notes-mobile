@@ -2645,14 +2645,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get profileLogout => '退出登录';
 
   @override
-  String get profileLogoutHint =>
-      '退出账号会保留这台设备上的所有本地本。云端本仍保存在账号中，重新登录后可同步恢复；本机未同步的云端修改和未保存的编辑内容将丢失。';
+  String get profileLogoutHint => '退出账号会保留这台设备上的所有本地本。云端本仍保存在账号中，重新登录后可同步恢复。';
 
   @override
   String get profileLogoutConfirmTitle => '退出登录';
 
   @override
-  String get profileLogoutConfirmMessage => '确定要退出当前账号吗？';
+  String get profileLogoutConfirmMessage => '确定要退出当前账号吗？存在未保存或未同步的内容，退出登录后将丢失。';
 
   @override
   String get profileBasicInfo => '基本资料';
@@ -3201,10 +3200,29 @@ class AppLocalizationsZh extends AppLocalizations {
   String get memoLoadFailed => '加载失败，请重试';
 
   @override
-  String get memoUnavailable => '本子或账号已变化，请返回重新打开；未保存输入仍按原账号保留';
+  String get memoUnavailable => '本子或账号已变化，请返回重新打开';
 
   @override
-  String get memoAccountExited => '账号已退出，无法继续编辑当前备忘录，操作已暂停';
+  String get unavailableCloudBooksTitle => '已退出账号的云端本';
+
+  @override
+  String get unavailableCloudBooksSubtitle => '账号已退出，不可用';
+
+  @override
+  String get unavailableCloudBooksCleanup => '清理旧账号数据';
+
+  @override
+  String get unavailableCloudBooksCleanupTitle => '清理旧账号数据？';
+
+  @override
+  String get unavailableCloudBooksCleanupMessage =>
+      '将清除这台设备上已退出账号的云端本缓存、未同步修改和资料缓存；账号云端数据不受影响，此操作不可撤销。';
+
+  @override
+  String get unavailableCloudBooksCleanupDone => '已清理旧账号数据';
+
+  @override
+  String get unavailableCloudBooksCleanupFailed => '清理旧账号数据失败，请稍后重试';
 
   @override
   String get memoDownloadRequired => '内容尚未完整下载，请联网补全';
@@ -8330,14 +8348,13 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get profileLogout => '登出';
 
   @override
-  String get profileLogoutHint =>
-      '登出帳號會保留這台裝置上的所有本機本子。雲端本子仍儲存在帳號中，重新登入後可同步復原；本機未同步的雲端修改與未儲存的編輯內容將遺失。';
+  String get profileLogoutHint => '登出帳號會保留這台裝置上的所有本機本子。雲端本子仍儲存在帳號中，重新登入後可同步復原。';
 
   @override
   String get profileLogoutConfirmTitle => '登出';
 
   @override
-  String get profileLogoutConfirmMessage => '確定要登出目前帳號嗎？';
+  String get profileLogoutConfirmMessage => '確定要登出目前帳號嗎？存在未儲存或未同步的內容，登出後將遺失。';
 
   @override
   String get profileBasicInfo => '基本資料';
@@ -8886,10 +8903,29 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get memoLoadFailed => '載入失敗，請重試';
 
   @override
-  String get memoUnavailable => '本子或帳號已變更，請返回重新開啟；未儲存輸入仍按原帳號保留';
+  String get memoUnavailable => '本子或帳號已變更，請返回重新開啟';
 
   @override
-  String get memoAccountExited => '帳號已登出，無法繼續編輯目前備忘錄，操作已暫停';
+  String get unavailableCloudBooksTitle => '已登出帳號的雲端本子';
+
+  @override
+  String get unavailableCloudBooksSubtitle => '帳號已登出，不可用';
+
+  @override
+  String get unavailableCloudBooksCleanup => '清理舊帳號資料';
+
+  @override
+  String get unavailableCloudBooksCleanupTitle => '清理舊帳號資料？';
+
+  @override
+  String get unavailableCloudBooksCleanupMessage =>
+      '將清除這台裝置上已登出帳號的雲端本子快取、未同步修改與資料快取；帳號雲端資料不受影響，此操作無法復原。';
+
+  @override
+  String get unavailableCloudBooksCleanupDone => '已清理舊帳號資料';
+
+  @override
+  String get unavailableCloudBooksCleanupFailed => '清理舊帳號資料失敗，請稍後再試';
 
   @override
   String get memoDownloadRequired => '內容尚未完整下載，請連線補全';

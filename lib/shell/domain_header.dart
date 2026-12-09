@@ -12,6 +12,8 @@ import 'package:sesame_notes/diagnostics/presentation/acceptance_seed_dialog.dar
 import 'package:sesame_notes/features/days/application/day_providers.dart';
 import 'package:sesame_notes/features/ledgers/application/ledger_actions.dart';
 import 'package:sesame_notes/features/memos/application/memo_providers.dart';
+import 'package:sesame_notes/features/auth/presentation/unavailable_account_books_section.dart';
+import 'package:sesame_notes/shared/providers/unavailable_account_books_provider.dart';
 import 'package:sesame_notes/l10n/app_localizations.dart';
 import 'package:sesame_notes/navigation/route_consts.dart';
 import 'package:sesame_notes/shared/providers/account_state_provider.dart';
@@ -479,6 +481,14 @@ class _DomainBookSheetState extends ConsumerState<_DomainBookSheet> {
   bool _retrying = false;
   bool _closing = false;
 
+  /// 弹层只展示当前业务域的残留本；清理按钮一次清理四个业务域。
+  UnavailableBookDomain get _unavailableDomain => switch (widget.mode) {
+    AppMode.bookkeeping => UnavailableBookDomain.ledgers,
+    AppMode.days => UnavailableBookDomain.dayBooks,
+    AppMode.memos => UnavailableBookDomain.memoBooks,
+    AppMode.fitness => UnavailableBookDomain.fitnessSpaces,
+  };
+
   /// 异步结果与点击只属于打开弹层时的账号和会话。
   bool get _sameSession =>
       ref.read(currentAccountIdProvider) == widget.account &&
@@ -593,22 +603,37 @@ class _DomainBookSheetState extends ConsumerState<_DomainBookSheet> {
         ),
     };
     final selected = widget.current(ref);
+    final unavailable = ref
+        .watch(unavailableAccountBooksProvider)
+        .value
+        ?.forDomain(_unavailableDomain);
+    final hasUnavailable = unavailable?.isNotEmpty ?? false;
     return AppSheet(
       // 弹层高度固定为最大屏占比，目录有无或数量变化都不改变弹层高度。
       fillHeight: true,
       title: widget.mode == AppMode.fitness
           ? l.shellChooseSpace
           : l.shellChooseBook,
-      footer: AppSecondaryButton(
-        // 管理入口固定在弹层底部，用按钮描边和齿轮图标明确可点击。
-        icon: AppIcons.settings,
-        onPressed: _retrying ? null : () => _choose('__manage__'),
-        label: switch (widget.mode) {
-          AppMode.bookkeeping => l.ledgersTitle,
-          AppMode.days => l.dayBooksTitle,
-          AppMode.memos => l.memoBooksManagement,
-          AppMode.fitness => l.fitnessSpacesManagement,
-        },
+      footer: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // 旧账号残留本存在时才出现清理入口，四个业务域共用同一动作。
+          if (hasUnavailable) ...[
+            const UnavailableAccountCleanupButton(),
+            const SizedBox(height: AppDimens.p8),
+          ],
+          AppSecondaryButton(
+            // 管理入口固定在弹层底部，用按钮描边和齿轮图标明确可点击。
+            icon: AppIcons.settings,
+            onPressed: _retrying ? null : () => _choose('__manage__'),
+            label: switch (widget.mode) {
+              AppMode.bookkeeping => l.ledgersTitle,
+              AppMode.days => l.dayBooksTitle,
+              AppMode.memos => l.memoBooksManagement,
+              AppMode.fitness => l.fitnessSpacesManagement,
+            },
+          ),
+        ],
       ),
       child: _retrying
           ? const Center(child: CircularProgressIndicator())
@@ -628,7 +653,7 @@ class _DomainBookSheetState extends ConsumerState<_DomainBookSheet> {
                   onRetry: _retryDirectory,
                 );
               },
-              data: (books) => books.isEmpty
+              data: (books) => books.isEmpty && !hasUnavailable
                   ? AppEmpty(
                       text: switch (widget.mode) {
                         AppMode.bookkeeping => l.ledgersEmpty,
@@ -653,6 +678,7 @@ class _DomainBookSheetState extends ConsumerState<_DomainBookSheet> {
                             ),
                             onTap: () => _choose(book.id),
                           ),
+                        UnavailableAccountBookTiles(domain: _unavailableDomain),
                       ],
                     ),
             ),

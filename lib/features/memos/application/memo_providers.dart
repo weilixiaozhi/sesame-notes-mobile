@@ -6,18 +6,8 @@ import '../../../data/models/memo.dart';
 import '../../../infrastructure/api/api_client_provider.dart';
 import '../../../shared/providers/account_state_provider.dart';
 import '../../../shared/providers/memo_repository_provider.dart';
-import '../../../shared/providers/simple_state_notifier.dart';
 import '../../../shared/providers/sync_providers.dart';
 import '../../../shared/application/support/action_error_boundary.dart';
-
-/// 会话失效时留在内存的草稿按原账号与条目隔离，不写入日志或其他账号。
-final memoProtectedDraftsProvider =
-    NotifierProvider<
-      SimpleStateNotifier<Map<String, MemoEntry>>,
-      Map<String, MemoEntry>
-    >(() => SimpleStateNotifier((ref) => {}));
-String memoDraftKey(String? account, String entryId) =>
-    '${account ?? 'local'}:$entryId';
 
 final memoBooksProvider = StreamProvider<List<MemoBook>>(
   (ref) => ref

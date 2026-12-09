@@ -8,6 +8,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:sesame_notes/shared/widgets/account_scoped_editor_gate.dart';
 import 'package:sesame_notes/shared/widgets/widgets.dart';
 import 'package:sesame_notes/infrastructure/api/api_error_mapper.dart';
 import 'package:sesame_notes/core/logging/logger_service.dart';
@@ -132,7 +133,7 @@ class _JoinSharedLedgerPageState extends ConsumerState<JoinSharedLedgerPage> {
     final loggedIn = ref.watch(currentLedgerAccountIdProvider) != null;
     final preview = _preview;
 
-    return Scaffold(
+    final content = Scaffold(
       backgroundColor: AppTokens.scaffoldBackground(context),
       body: Column(
         children: [
@@ -245,5 +246,6 @@ class _JoinSharedLedgerPageState extends ConsumerState<JoinSharedLedgerPage> {
         ],
       ),
     );
+    return AccountScopedEditorGate(enabled: true, child: content);
   }
 }

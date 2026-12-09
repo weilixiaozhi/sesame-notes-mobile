@@ -13,6 +13,7 @@ import '../providers/account_state_provider.dart';
 import '../providers/current_private_book_provider.dart';
 import '../providers/data_lifecycle_provider.dart';
 import '../widgets/widgets.dart';
+import '../widgets/account_scoped_editor_gate.dart';
 import '../widgets/app_form_section.dart';
 
 /// 本子表单只维护一份身份、重试、确认与忙碌状态；仓储差异由实际操作提供。
@@ -46,10 +47,13 @@ class _PrivateBookEditorState extends ConsumerState<PrivateBookEditor> {
   final _name = TextEditingController();
   final _form = GlobalKey<FormState>();
   late final String _id;
-  late final String? _account;
-  late final int _generation;
+  late String? _account;
+  late int _generation;
   PrivateBook? _created;
   _BookEditorOperation? _operation;
+
+  /// 本机本不随账号退出或换号关闭，重新绑定当前身份后继续编辑。
+  bool get _localBook => widget.book != null && !widget.book!.isCloud;
 
   /// 所有操作共用互斥状态，保存按钮只在保存时展示进度。
   bool get _busy => _operation != null;
@@ -61,6 +65,15 @@ class _PrivateBookEditorState extends ConsumerState<PrivateBookEditor> {
     _account = ref.read(currentAccountIdProvider);
     _generation = ref.read(authIdentityGenerationProvider);
     _name.text = widget.book?.name ?? '';
+    ref.listenManual(authIdentityGenerationProvider, (_, _) {
+      if (!_localBook || !mounted) return;
+      final account = ref.read(currentAccountIdProvider);
+      final generation = ref.read(authIdentityGenerationProvider);
+      if (account == _account && generation == _generation) return;
+      _account = account;
+      _generation = generation;
+      if (mounted) setState(() {});
+    });
   }
 
   @override
@@ -269,51 +282,56 @@ class _PrivateBookEditorState extends ConsumerState<PrivateBookEditor> {
     final valid =
         ref.watch(currentAccountIdProvider) == _account &&
         ref.watch(authIdentityGenerationProvider) == _generation;
-    return PopScope(
-      canPop: !_busy,
-      child: Scaffold(
-        body: AbsorbPointer(
-          absorbing: _busy,
-          child: ExcludeFocus(
-            excluding: _busy,
-            child: Column(
-              children: [
-                PrimaryHeader(
-                  title: book?.name ?? widget.title,
-                  showBack: true,
-                  actions: [if (book != null && valid) _buildMoreMenu(l, book)],
-                ),
-                Expanded(
-                  child: Form(
-                    key: _form,
-                    child: ListView(
-                      padding: const EdgeInsets.all(AppDimens.p16),
-                      children: [
-                        ?widget.extraField,
-                        AppFormSection(
-                          title: widget.nameLabel,
-                          child: TextFormField(
-                            controller: _name,
-                            enabled: valid && !_busy,
-                            maxLines: null,
-                            decoration: InputDecoration(
-                              hintText: widget.nameLabel,
+    return AccountScopedEditorGate(
+      enabled: widget.book?.isCloud ?? true,
+      child: PopScope(
+        canPop: !_busy,
+        child: Scaffold(
+          body: AbsorbPointer(
+            absorbing: _busy,
+            child: ExcludeFocus(
+              excluding: _busy,
+              child: Column(
+                children: [
+                  PrimaryHeader(
+                    title: book?.name ?? widget.title,
+                    showBack: true,
+                    actions: [
+                      if (book != null && valid) _buildMoreMenu(l, book),
+                    ],
+                  ),
+                  Expanded(
+                    child: Form(
+                      key: _form,
+                      child: ListView(
+                        padding: const EdgeInsets.all(AppDimens.p16),
+                        children: [
+                          ?widget.extraField,
+                          AppFormSection(
+                            title: widget.nameLabel,
+                            child: TextFormField(
+                              controller: _name,
+                              enabled: valid && !_busy,
+                              maxLines: null,
+                              decoration: InputDecoration(
+                                hintText: widget.nameLabel,
+                              ),
+                              validator: (value) => isValidName(value ?? '')
+                                  ? null
+                                  : l.commonNameInvalid(maxNameLength),
                             ),
-                            validator: (value) => isValidName(value ?? '')
-                                ? null
-                                : l.commonNameInvalid(maxNameLength),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
-                ),
-                AppEditorFooter(
-                  label: l.commonSave,
-                  busy: _operation == _BookEditorOperation.save,
-                  onPressed: valid && !_busy ? _save : null,
-                ),
-              ],
+                  AppEditorFooter(
+                    label: l.commonSave,
+                    busy: _operation == _BookEditorOperation.save,
+                    onPressed: valid && !_busy ? _save : null,
+                  ),
+                ],
+              ),
             ),
           ),
         ),

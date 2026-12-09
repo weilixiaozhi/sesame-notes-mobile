@@ -12,8 +12,10 @@ import 'package:intl/intl.dart';
 import 'package:sesame_notes/features/categories/application/category_actions.dart';
 import 'package:sesame_notes/features/transactions/application/transaction_actions.dart';
 import 'package:sesame_notes/shared/providers/ledger_selection_providers.dart';
+import 'package:sesame_notes/shared/providers/cloud_capability_provider.dart';
 import 'package:sesame_notes/theme/dimens.dart';
 import 'package:sesame_notes/shared/widgets/widgets.dart';
+import 'package:sesame_notes/shared/widgets/account_scoped_editor_gate.dart';
 import 'package:sesame_notes/features/categories/presentation/widgets/category_grid_selector.dart';
 import 'package:sesame_notes/features/transactions/presentation/widgets/currency_picker_sheet.dart';
 import 'package:sesame_notes/features/transactions/application/currency_providers.dart';
@@ -65,6 +67,9 @@ class _RecurringTransactionEditPageState
   bool _saving = false; // 保存进行中,防止连点重复建单/更新
   bool _deleting = false; // 删除进行中,防止连点
 
+  /// 新账本草稿的账号域归属在打开时固定，不随身份变化回退成本机域。
+  late final bool _draftAccountScoped;
+
   bool get _isEditing => widget.recurring != null;
   bool get _isDraft => widget.draftCurrency != null;
   bool get _timeZoneLocked => widget.recurring?.lastGeneratedDate != null;
@@ -112,6 +117,9 @@ class _RecurringTransactionEditPageState
       _currencyCode = widget.draftCurrency;
     }
 
+    // 草稿所属账本尚未落库，按当前登录状态推导的新本归属固定为打开时的账号域。
+    _draftAccountScoped = ref.read(newBookStorageModeProvider) == 'cloud';
+
     // 监听金额输入变化，更新按钮状态
     _amountController.addListener(() {
       setState(() {});
@@ -155,7 +163,15 @@ class _RecurringTransactionEditPageState
         .map((id) => ref.watch(ledgerByIdProvider(id)).value?.archivedAt)
         .any((archivedAt) => archivedAt != null);
 
-    return Scaffold(
+    // 所属账本决定账号域：已有账本按存储模式判定，未加载完成时按账号域处理。
+    final scopedLedger = _selectedLedgerId == null || _selectedLedgerId!.isEmpty
+        ? null
+        : ref.watch(ledgerDisplayByIdProvider(_selectedLedgerId!)).value;
+    final accountScoped = _isDraft
+        ? _draftAccountScoped
+        : scopedLedger?.isCloudLedger ?? true;
+
+    final content = Scaffold(
       body: Column(
         children: [
           PrimaryHeader(
@@ -330,6 +346,7 @@ class _RecurringTransactionEditPageState
         ],
       ),
     );
+    return AccountScopedEditorGate(enabled: accountScoped, child: content);
   }
 
   Widget _buildCategorySelector(AppLocalizations l10n) {

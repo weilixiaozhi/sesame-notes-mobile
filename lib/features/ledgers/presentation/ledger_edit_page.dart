@@ -12,6 +12,7 @@ import 'package:sesame_notes/data/models/sync_issue.dart';
 
 import 'package:flutter/material.dart';
 import 'package:sesame_notes/shared/widgets/app_form_section.dart';
+import 'package:sesame_notes/shared/widgets/account_scoped_editor_gate.dart';
 import 'package:sesame_notes/features/transactions/presentation/recurring_transaction_section.dart';
 import 'package:sesame_notes/features/ledgers/application/ledger_actions.dart';
 import 'package:sesame_notes/shared/providers/data_lifecycle_provider.dart';
@@ -253,33 +254,36 @@ class _LedgerEditPageState extends ConsumerState<LedgerEditPage>
         ? l10n.ledgersNew
         : translateLedgerName(context, widget.ledger!.name);
 
-    return Scaffold(
-      body: Column(
-        children: [
-          PrimaryHeader(
-            title: title,
-            showBack: true,
-            // 仅编辑模式展示右上角「更多」菜单，收纳账本敏感操作；
-            // 新建模式没有清空/删除等危险入口，无需菜单。
-            actions: _isEditing && !_isArchived
-                ? [_buildMoreMenu(context, l10n)]
-                : null,
-          ),
-          Expanded(
-            child: _loadFailed
-                ? AppLoadError(
-                    message: l10n.categoryDetailLoadFailed,
-                    onRetry: _retryLoad,
-                  )
-                : (_initialized
-                      ? _buildBody(context, l10n)
-                      : const Center(child: CircularProgressIndicator())),
-          ),
-          // 底部保存按钮（新建和编辑模式显示）
-          // 协作者只读时不渲染保存按钮，从源头杜绝推送账本元信息变更
-          // 加载失败时不渲染，避免在默认值基础上误保存。
-          if (!_isReadOnly && !_loadFailed) _buildSaveButton(context, l10n),
-        ],
+    return AccountScopedEditorGate(
+      enabled: widget.ledger?.isCloudLedger ?? true,
+      child: Scaffold(
+        body: Column(
+          children: [
+            PrimaryHeader(
+              title: title,
+              showBack: true,
+              // 仅编辑模式展示右上角「更多」菜单，收纳账本敏感操作；
+              // 新建模式没有清空/删除等危险入口，无需菜单。
+              actions: _isEditing && !_isArchived
+                  ? [_buildMoreMenu(context, l10n)]
+                  : null,
+            ),
+            Expanded(
+              child: _loadFailed
+                  ? AppLoadError(
+                      message: l10n.categoryDetailLoadFailed,
+                      onRetry: _retryLoad,
+                    )
+                  : (_initialized
+                        ? _buildBody(context, l10n)
+                        : const Center(child: CircularProgressIndicator())),
+            ),
+            // 底部保存按钮（新建和编辑模式显示）
+            // 协作者只读时不渲染保存按钮，从源头杜绝推送账本元信息变更
+            // 加载失败时不渲染，避免在默认值基础上误保存。
+            if (!_isReadOnly && !_loadFailed) _buildSaveButton(context, l10n),
+          ],
+        ),
       ),
     );
   }

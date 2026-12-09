@@ -16,6 +16,8 @@ import '../../../data/models/memo.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/providers/account_state_provider.dart';
 import '../../../shared/providers/default_book_actions_provider.dart';
+import '../../../shared/providers/unavailable_account_books_provider.dart';
+import '../../auth/presentation/unavailable_account_books_section.dart';
 import '../../../providers/book_selection_actions.dart';
 import '../../../shared/providers/sync_providers.dart';
 import '../../../shared/widgets/app_empty.dart';
@@ -139,6 +141,9 @@ class _MemoBooksPageState extends ConsumerState<MemoBooksPage> {
                             directory: directory,
                           ),
                         ],
+                        const UnavailableAccountBooksSection(
+                          domain: UnavailableBookDomain.memoBooks,
+                        ),
                       ],
                     ),
                   ),

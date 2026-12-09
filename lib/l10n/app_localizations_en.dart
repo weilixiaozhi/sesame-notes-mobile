@@ -2718,14 +2718,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get profileLogoutHint =>
-      'Signing out keeps all local books on this device. Cloud books remain in your account and can be synced after you sign in again; unsynced cloud edits and unsaved changes on this device will be lost.';
+      'Signing out keeps all local books on this device. Cloud books remain in your account and can be synced after you sign in again.';
 
   @override
   String get profileLogoutConfirmTitle => 'Sign out';
 
   @override
   String get profileLogoutConfirmMessage =>
-      'Are you sure you want to sign out?';
+      'Sign out of this account? Any unsaved or unsynced content will be lost.';
 
   @override
   String get profileBasicInfo => 'Basic info';
@@ -3283,11 +3283,31 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get memoUnavailable =>
-      'The book or account changed. Reopen it to continue; unsaved input is kept for the original account.';
+      'The book or account changed. Reopen it to continue.';
 
   @override
-  String get memoAccountExited =>
-      'The account has signed out. You cannot continue editing this memo; editing has been paused.';
+  String get unavailableCloudBooksTitle => 'Books from a signed-out account';
+
+  @override
+  String get unavailableCloudBooksSubtitle =>
+      'Account signed out — unavailable';
+
+  @override
+  String get unavailableCloudBooksCleanup => 'Clear old account data';
+
+  @override
+  String get unavailableCloudBooksCleanupTitle => 'Clear old account data?';
+
+  @override
+  String get unavailableCloudBooksCleanupMessage =>
+      'This removes the cached cloud books, unsynced changes and profile cache of signed-out accounts from this device. Data stored in those accounts is not affected. This cannot be undone.';
+
+  @override
+  String get unavailableCloudBooksCleanupDone => 'Old account data cleared';
+
+  @override
+  String get unavailableCloudBooksCleanupFailed =>
+      'Could not clear old account data. Please try again.';
 
   @override
   String get memoDownloadRequired => 'Connect to finish downloading this book';

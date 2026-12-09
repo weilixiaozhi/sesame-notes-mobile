@@ -11,6 +11,8 @@ import '../../../domain/fitness/fitness_rules.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../navigation/route_consts.dart';
 import '../../../providers/product_analytics_providers.dart';
+import 'package:sesame_notes/shared/providers/fitness_space_provider.dart';
+import 'package:sesame_notes/shared/widgets/account_scoped_editor_gate.dart';
 import '../../../shared/widgets/app_form_section.dart';
 import '../../../shared/widgets/widgets.dart';
 import '../../../theme/colors.dart';
@@ -746,6 +748,8 @@ class _FitnessPlanEditPageState extends ConsumerState<FitnessPlanEditPage> {
     final l = AppLocalizations.of(context);
     final actions = ref.watch(fitnessActionsProvider);
     ref.watch(fitnessTemplatesProvider);
+    // 计划固定属于打开时的训练空间，空间归属决定是否为账号域。
+    final space = ref.watch(currentFitnessSpaceProvider).value;
     _owner ??= actions.target;
     final available = matchesPrivateBookTarget(_owner!, actions.target);
     if (available) _owner = actions.target;
@@ -754,7 +758,7 @@ class _FitnessPlanEditPageState extends ConsumerState<FitnessPlanEditPage> {
         : _editing
         ? l.fitnessPlanEditTitle
         : l.fitnessPlanNewTitle;
-    return PopScope<Object?>(
+    final content = PopScope<Object?>(
       canPop: _allowPop,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _requestExit();
@@ -828,6 +832,10 @@ class _FitnessPlanEditPageState extends ConsumerState<FitnessPlanEditPage> {
           ],
         ),
       ),
+    );
+    return AccountScopedEditorGate(
+      enabled: space?.isCloud ?? true,
+      child: content,
     );
   }
 }

@@ -8,9 +8,8 @@ enum MemoSaveState { unchanged, editing, saving, saved, failed }
 class MemoDraft extends ChangeNotifier {
   final Future<void> Function(MemoEntry) save;
   final bool automatic;
-  final void Function(MemoEntry)? onSnapshot;
   MemoEntry Function()? _snapshot;
-  MemoDraft({required this.save, this.automatic = true, this.onSnapshot});
+  MemoDraft({required this.save, this.automatic = true});
   MemoEntry? _pending;
   Timer? _timer;
   Future<void>? _writing;
@@ -23,7 +22,6 @@ class MemoDraft extends ChangeNotifier {
     if (_snapshot case final capture?) {
       _pending = capture();
       _snapshot = null;
-      onSnapshot?.call(_pending!);
     }
     return _pending;
   }

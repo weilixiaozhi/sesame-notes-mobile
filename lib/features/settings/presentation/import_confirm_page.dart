@@ -16,6 +16,7 @@ import 'package:sesame_notes/features/settings/application/transfer_actions.dart
 import 'package:sesame_notes/features/settings/infrastructure/transfer_table.dart';
 import 'package:sesame_notes/features/settings/presentation/widgets/data_import_target_dialog.dart';
 import 'package:sesame_notes/l10n/app_localizations.dart';
+import 'package:sesame_notes/shared/widgets/account_scoped_editor_gate.dart';
 import 'package:sesame_notes/shared/widgets/widgets.dart';
 import 'package:sesame_notes/shared/widgets/app_radio_tile.dart';
 import 'package:sesame_notes/theme/dimens.dart';
@@ -228,7 +229,7 @@ class _ImportConfirmPageState extends ConsumerState<ImportConfirmPage> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final session = actions;
-    return PopScope(
+    final content = PopScope(
       canPop: !busy,
       child: Scaffold(
         backgroundColor: AppTokens.scaffoldBackground(context),
@@ -290,6 +291,7 @@ class _ImportConfirmPageState extends ConsumerState<ImportConfirmPage> {
               ),
       ),
     );
+    return AccountScopedEditorGate(enabled: true, child: content);
   }
 
   /// 复用分类编辑的选择行与公共底部弹层，长字段和大字号自然换行。

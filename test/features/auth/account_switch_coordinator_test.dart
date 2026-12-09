@@ -1796,4 +1796,126 @@ void main() {
       expect(tx.categoryId, 'acct-child', reason: '交易分类引用在登出后仍有效');
     });
   });
+
+  /// 无凭证时用户主动清理：四业务域残留全清，本机本与账号云端数据无关。
+  test('一键清理已退出账号域清空四业务域残留并保留本机本', () async {
+    final now = DateTime.now().toUtc();
+    await seedBoundLedger(
+      db,
+      accountId: userA,
+      id: 'orphan-ledger-a',
+      name: 'A云账本',
+    );
+    await seedBoundLedger(
+      db,
+      accountId: userB,
+      id: 'orphan-ledger-b',
+      name: 'B云账本',
+    );
+    await db
+        .into(db.dayBooks)
+        .insert(
+          DayBooksCompanion.insert(
+            id: 'orphan-day-a',
+            name: 'A日子',
+            storageMode: const d.Value('cloud'),
+            scopeAccountId: const d.Value(userA),
+            serverRevision: const d.Value(0),
+            createdAt: now,
+            updatedAt: now,
+          ),
+        );
+    await db
+        .into(db.memoBooks)
+        .insert(
+          MemoBooksCompanion.insert(
+            id: 'orphan-memo-a',
+            name: 'A备忘',
+            type: 'normal',
+            storageMode: const d.Value('cloud'),
+            scopeAccountId: const d.Value(userA),
+            serverRevision: const d.Value(0),
+            createdAt: now,
+            updatedAt: now,
+          ),
+        );
+    await db
+        .into(db.fitnessSpaces)
+        .insert(
+          FitnessSpacesCompanion.insert(
+            id: 'orphan-fitness-b',
+            name: 'B健身',
+            storageMode: const d.Value('cloud'),
+            scopeAccountId: const d.Value(userB),
+            serverRevision: const d.Value(0),
+            createdAt: now,
+            updatedAt: now,
+          ),
+        );
+    await db
+        .into(db.syncChanges)
+        .insert(
+          SyncChangesCompanion.insert(
+            entityType: 'ledger',
+            entityId: 'orphan-ledger-a',
+            ledgerId: const d.Value('orphan-ledger-a'),
+            action: 'upsert',
+            payload: '{}',
+            updatedAt: now,
+            mutationId: const Uuid().v4(),
+            accountId: const d.Value(userA),
+          ),
+        );
+    final localId = await repo.createLedger(name: '本机账本', storageMode: 'local');
+    final cache = container.read(cloudProfileCacheProvider);
+    await cache.write(const CloudProfile(userId: userA, displayName: 'A'));
+    await cache.write(const CloudProfile(userId: userB, displayName: 'B'));
+    final downloads = container.read(cloudLedgerDownloadStoreProvider);
+    await downloads.markPending(userA, 'orphan-ledger-a');
+
+    final cleared = await container
+        .read(accountSwitchCoordinatorProvider)
+        .clearUnavailableAccountDomains();
+
+    expect(cleared, 2);
+    expect(await repo.getLedgerById('orphan-ledger-a'), isNull);
+    expect(await repo.getLedgerById('orphan-ledger-b'), isNull);
+    expect(
+      await repo.getLedgerById(localId),
+      isNotNull,
+      reason: '本机本不属于任何账号域，清理旧账号不能删除',
+    );
+    expect(
+      await (db.select(
+        db.dayBooks,
+      )..where((b) => b.id.equals('orphan-day-a'))).getSingleOrNull(),
+      isNull,
+    );
+    expect(
+      await (db.select(
+        db.memoBooks,
+      )..where((b) => b.id.equals('orphan-memo-a'))).getSingleOrNull(),
+      isNull,
+    );
+    expect(
+      await (db.select(
+        db.fitnessSpaces,
+      )..where((b) => b.id.equals('orphan-fitness-b'))).getSingleOrNull(),
+      isNull,
+    );
+    expect(await db.select(db.syncChanges).get(), isEmpty);
+    expect(cache.read(userA), isNull);
+    expect(cache.read(userB), isNull);
+    expect(await downloads.pending(userA), isEmpty);
+  });
+
+  test('存在有效凭证时一键清理拒绝执行', () async {
+    await rawStore.write(credentialA().encode());
+    await expectLater(
+      container
+          .read(accountSwitchCoordinatorProvider)
+          .clearUnavailableAccountDomains(),
+      throwsA(isA<StateError>()),
+    );
+  });
 }

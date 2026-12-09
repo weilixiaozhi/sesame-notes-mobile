@@ -267,6 +267,26 @@ class AccountSwitchCoordinator {
     }
   }
 
+  /// 用户显式清理设备上所有已退出账号的云端本残留。
+  ///
+  /// 仅在无有效凭证（local 模式）时可用：清理范围与主动退出一致，
+  /// 包含四业务域、队列、同步状态、冲突、资料缓存与下载标记；
+  /// 账号的云端数据不受影响。返回清理的账号域数量。
+  Future<int> clearUnavailableAccountDomains() async {
+    final store = ref.read(secureAccountStoreProvider);
+    final credential = await store.load(requireReadable: true);
+    if (credential != null) {
+      throw StateError('当前仍处于登录状态，请退出后再清理旧账号数据');
+    }
+    final accountIds = await _residualAccountIds(exclude: '');
+    for (final accountId in accountIds) {
+      await _purgeAccountDomain(userId: accountId);
+    }
+    // 覆盖数据库已无行、只剩资料缓存的历史账号。
+    await ref.read(cloudProfileCacheProvider).clearAllExcept(null);
+    return accountIds.length;
+  }
+
   /// 枚举设备上其它账号域的残留：任一账号数据都意味着跨账号登录需要清理。
   ///
   /// [exclude] 为本次登录账号；同账号重新登录必须完整保留该域供离线续推。

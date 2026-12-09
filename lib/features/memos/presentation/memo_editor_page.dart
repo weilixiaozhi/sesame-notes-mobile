@@ -40,7 +40,6 @@ import '../../../theme/colors.dart';
 import '../../../theme/icons/app_icons.dart';
 import '../../../theme/typography.dart';
 import '../application/memo_draft.dart';
-import '../application/memo_providers.dart';
 import 'memo_editor_document.dart';
 import 'memo_editor_input_mode.dart';
 import 'memo_editor_surface.dart';
@@ -113,8 +112,14 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
   bool _explicitSaving = false;
   bool _saveFailed = false;
 
-  /// 账号退出提示只发一次，避免重建时重复打扰。
-  bool _accountExitNotified = false;
+  /// 编辑目标绑定当前身份；本机本与同账号重认证只更新账户/代次，不关闭页面。
+  late PrivateBookTarget _target;
+
+  /// 账号变化后的关闭只执行一次，避免连续通知重复弹栈。
+  bool _closingForAccountChange = false;
+
+  /// 本机本不随账号退出或换号失效；只有云端本绑定打开时的账号。
+  bool get _localBook => widget.book.storageMode == 'local';
 
   /// 编辑态键盘与弹层状态；决定用户收起键盘时是否退出编辑。
   final _inputMode = MemoEditorInputMode();
@@ -146,10 +151,40 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
   late final DateTime _createdAt;
   bool get _card => widget.book.type == 'credentials';
   bool get _identityValid =>
-      ref.read(currentAccountIdProvider) == widget.target.accountId &&
-      ref.read(authSessionProvider.notifier).identityGeneration ==
-          widget.target.generation;
-  String get _draftKey => memoDraftKey(widget.target.accountId, widget.entryId);
+      _localBook ||
+      (ref.read(currentAccountIdProvider) == _target.accountId &&
+          ref.read(authSessionProvider.notifier).identityGeneration ==
+              _target.generation);
+
+  /// 把编辑目标重新绑定到当前身份：本机本换号后仍可写；同账号重认证更新代次。
+  void _retarget(String? accountId) {
+    final generation = ref.read(authIdentityGenerationProvider);
+    if (_target.accountId == accountId && _target.generation == generation) {
+      return;
+    }
+    _target = (
+      bookId: _target.bookId,
+      accountId: accountId,
+      syncId: _target.syncId,
+      generation: generation,
+    );
+  }
+
+  /// 云端本所属账号已退出或换号：关掉压在编辑器上的弹层后关闭编辑器，
+  /// 未保存草稿随编辑会话丢弃，不写入旧账号域。
+  void _closeForAccountChange() {
+    if (!mounted || _closingForAccountChange) return;
+    final route = ModalRoute.of(context);
+    if (route == null) return;
+    _closingForAccountChange = true;
+    // 编辑页可能压着日期选择器/格式弹层，先关到编辑页自身，再关闭编辑页。
+    final navigator = Navigator.of(context);
+    _leave = true;
+    navigator.popUntil((current) => current == route || current.isFirst);
+    if (mounted && ModalRoute.of(context) == route && navigator.canPop()) {
+      navigator.pop();
+    }
+  }
 
   /// 编辑器实际可操作模式决定页面名称，保存后的正文属于详情访问。
   String get _analyticsPageId => _card
@@ -161,15 +196,15 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
   @override
   void initState() {
     super.initState();
+    _target = widget.target;
     _analyticsPages = ref.read(productAnalyticsPageStateProvider);
     _analyticsContext =
         widget.analyticsContext ??
         ref.read(productAnalyticsControllerProvider).captureContext();
     _lastEditContext = _analyticsContext;
     WidgetsBinding.instance.addObserver(this);
-    final protected = ref.read(memoProtectedDraftsProvider)[_draftKey];
-    final entry = protected ?? widget.entry;
-    _readOnly = !_card && entry != null && protected == null;
+    final entry = widget.entry;
+    _readOnly = !_card && entry != null;
     _inputMode.setEditing(!_readOnly);
     _createdAt = entry?.createdAt ?? DateTime.now().toUtc();
     _newCard = entry == null;
@@ -224,7 +259,7 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
               pageId: _card ? 'credentials.editor' : 'memos.editor',
               context: analyticsContext,
             );
-        await repository.saveEntry(entry, widget.target);
+        await repository.saveEntry(entry, _target);
         // 正文已经持久化，随后回收不再被引用的图片，失败不影响保存结果。
         unawaited(
           _media.cleanupAfterSave(widget.entryId, entry.bodyJson ?? ''),
@@ -245,18 +280,29 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
               : ProductAction.memosNoteSaved,
         );
       },
-      onSnapshot: (value) => ref.read(memoProtectedDraftsProvider.notifier).set(
-        {...ref.read(memoProtectedDraftsProvider), _draftKey: value},
-      ),
     );
     _draft.addListener(_saveChanged);
     _changes = _quill.document.changes.listen((_) {
       _restoreBlankTitle();
       _changed();
     });
-    if (protected != null) _draft.edit(protected);
-    ref.listenManual(authSessionProvider, (_, _) {
-      if (!_identityValid && _draft.dirty) _draft.value;
+    ref.listenManual(authIdentityGenerationProvider, (_, _) {
+      if (!mounted) return;
+      final accountId = ref.read(currentAccountIdProvider);
+      // 本机本不属于账号域，不随账号退出或换号关闭；重新绑定当前身份继续编辑。
+      if (_localBook) {
+        _retarget(accountId);
+        return;
+      }
+      // 同账号重新认证只更新代次，编辑目标仍属于同一账号，重新绑定后继续。
+      if (accountId == _target.accountId) {
+        _retarget(accountId);
+        return;
+      }
+      // 等当前帧结束后再弹栈，避免在通知期间关闭路由。
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _closeForAccountChange();
+      });
     });
   }
 
@@ -336,11 +382,6 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
       final failed = _draft.state == MemoSaveState.failed;
       if (mounted && failed != _saveFailed) {
         setState(() => _saveFailed = failed);
-      }
-      if (!_draft.dirty) {
-        final drafts = {...ref.read(memoProtectedDraftsProvider)}
-          ..remove(_draftKey);
-        ref.read(memoProtectedDraftsProvider.notifier).set(drafts);
       }
     } catch (error, stackTrace) {
       logger.error(
@@ -830,12 +871,9 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
   Future<bool> _prepareLeave() async {
     if (_deleted) return true;
     if (_busy) return false;
-    if (_identityValid && _draft.dirty) {
-      if (_card) {
-        _discardCardDraft();
-      } else if (!await _save()) {
-        return false;
-      }
+    // 卡片草稿只在编辑会话内有效，离开即丢弃；普通笔记先落盘再离开。
+    if (_identityValid && _draft.dirty && !_card) {
+      if (!await _save()) return false;
     }
     return true;
   }
@@ -925,12 +963,6 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
     return true;
   }
 
-  void _discardCardDraft() {
-    final drafts = {...ref.read(memoProtectedDraftsProvider)}
-      ..remove(_draftKey);
-    ref.read(memoProtectedDraftsProvider.notifier).set(drafts);
-  }
-
   Future<void> _back() async {
     if (!await _prepareLeave()) return;
     if (mounted) {
@@ -1005,24 +1037,6 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
     final l = AppLocalizations.of(context);
     ref.watch(currentAccountIdProvider);
     ref.watch(authIdentityGenerationProvider);
-    ref.listen<String?>(currentAccountIdProvider, (previous, next) {
-      // 云端记忆在账号退出或换号后不能继续编辑：提示用户当前编辑已暂停。
-      // 本机本不属于账号域，不产生账号退出提示。
-      if (previous == null ||
-          next == previous ||
-          _accountExitNotified ||
-          widget.target.accountId == null) {
-        return;
-      }
-      if (next != widget.target.accountId) {
-        _accountExitNotified = true;
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) {
-            showToast(context, AppLocalizations.of(context).memoAccountExited);
-          }
-        });
-      }
-    });
     final valid = _identityValid;
     final editing = valid && !_readOnly;
     // 查找只在只读态可用；浮层打开期间顶栏与底部胶囊换成查找 UI。
@@ -1038,9 +1052,6 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
     if (_card) {
       return PopScope(
         canPop: !_busy,
-        onPopInvokedWithResult: (didPop, _) {
-          if (didPop) _discardCardDraft();
-        },
         child: SafeArea(
           top: false,
           child: AppSheet(
@@ -1339,16 +1350,13 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
         context,
         ref,
         entry,
-        target: widget.target,
+        target: _target,
         pageId: 'memos',
       ),
     );
     if (!deleted || !mounted) return;
-    // 条目已删除，清掉草稿并阻止后续自动保存把它重新建出来。
+    // 条目已删除，停止自动保存并返回列表。
     _deleted = true;
-    final drafts = {...ref.read(memoProtectedDraftsProvider)}
-      ..remove(_draftKey);
-    ref.read(memoProtectedDraftsProvider.notifier).set(drafts);
     setState(() => _leave = true);
     Navigator.of(context).pop();
   }

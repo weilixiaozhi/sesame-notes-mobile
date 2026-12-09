@@ -7,8 +7,10 @@ import 'package:sesame_notes/navigation/route_consts.dart';
 import 'package:sesame_notes/features/categories/application/category_actions.dart';
 import 'package:sesame_notes/features/categories/domain/category_edit_logic.dart';
 import 'package:sesame_notes/shared/providers/category_query_providers.dart';
+import 'package:sesame_notes/shared/providers/account_state_provider.dart';
 import 'package:sesame_notes/theme/dimens.dart';
 import 'package:sesame_notes/shared/widgets/widgets.dart';
+import 'package:sesame_notes/shared/widgets/account_scoped_editor_gate.dart';
 import 'package:sesame_notes/shared/widgets/app_form_section.dart';
 import 'package:sesame_notes/features/categories/presentation/widgets/category_selector_dialog.dart';
 import 'package:sesame_notes/data/models.dart' as db;
@@ -51,11 +53,19 @@ class _CategoryEditPageState extends ConsumerState<CategoryEditPage> {
   /// 为 true 时所属分类行置灰不可点击。
   bool _hasChildren = false;
 
+  /// 账号域判定：编辑既有分类看它的归属账号；新建分类按打开时的登录状态决定。
+  late final bool _accountScoped;
+
   @override
   void initState() {
     super.initState();
     _actions = ref.read(categoryActionsProvider);
     _nameController = TextEditingController(text: widget.category?.name ?? '');
+
+    // 分类目录按账号隔离：已有分类沿用自身归属，新建分类归属当前账号域。
+    _accountScoped = widget.category != null
+        ? widget.category!.scopeAccountId != null
+        : ref.read(currentAccountIdProvider) != null;
 
     // 确保选中的图标在可用的图标组中存在
     _selectedIcon = resolveCategoryFormIcon(
@@ -146,7 +156,8 @@ class _CategoryEditPageState extends ConsumerState<CategoryEditPage> {
       headerTitle = l10n.categoryNewTitle;
     }
 
-    return _buildScaffold(context, headerTitle);
+    final content = _buildScaffold(context, headerTitle);
+    return AccountScopedEditorGate(enabled: _accountScoped, child: content);
   }
 
   Widget _buildScaffold(BuildContext context, String headerTitle) {

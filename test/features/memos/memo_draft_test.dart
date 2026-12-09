@@ -35,24 +35,6 @@ void main() {
     expect(saved, ['输入99']);
     expect(draft.dirty, isFalse);
   });
-  test('提前保护后仍能记录后续输入，不沿用旧快照', () async {
-    var latest = '第一版';
-    final protected = <String>[];
-    final saved = <String>[];
-    final draft = MemoDraft(
-      automatic: false,
-      onSnapshot: (value) => protected.add(value.title),
-      save: (value) async => saved.add(value.title),
-    );
-    addTearDown(draft.dispose);
-    draft.editLazy(() => entry(latest));
-    expect(draft.value!.title, '第一版');
-    latest = '第二版';
-    draft.editLazy(() => entry(latest));
-    await draft.flush();
-    expect(protected, ['第一版', '第二版']);
-    expect(saved, ['第二版']);
-  });
   test('纯打开不创建；保存中继续编辑串行写最新版本，flush 等待全部完成', () async {
     final first = Completer<void>();
     final writes = <String>[];

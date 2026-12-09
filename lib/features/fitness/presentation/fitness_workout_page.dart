@@ -1,6 +1,7 @@
 import 'package:sesame_notes/providers/product_analytics_providers.dart';
 import 'package:sesame_notes/domain/analytics/product_analytics_actions.dart';
 import 'package:sesame_notes/domain/analytics/product_analytics_context.dart';
+import 'package:sesame_notes/shared/providers/fitness_space_provider.dart';
 import 'package:sesame_notes/shared/providers/data_lifecycle_provider.dart';
 import 'package:sesame_notes/data/models/sync_issue.dart';
 import 'package:sesame_notes/core/logging/logger_service.dart';
@@ -15,6 +16,7 @@ import 'package:sesame_notes/data/models.dart';
 import 'package:sesame_notes/domain/fitness/fitness_rules.dart';
 import 'package:sesame_notes/l10n/app_localizations.dart';
 import 'package:sesame_notes/features/fitness/application/fitness_catalog_provider.dart';
+import 'package:sesame_notes/shared/widgets/account_scoped_editor_gate.dart';
 import 'package:sesame_notes/shared/widgets/widgets.dart';
 import 'package:sesame_notes/theme/dimens.dart';
 import 'package:sesame_notes/theme/colors.dart';
@@ -488,7 +490,9 @@ class _FitnessWorkoutPageState extends ConsumerState<FitnessWorkoutPage> {
         );
       },
     );
-    return PopScope(
+    // 训练固定属于打开时的训练空间，空间归属决定是否为账号域；草稿自动落盘也随页面关闭。
+    final space = ref.watch(currentFitnessSpaceProvider).value;
+    final content = PopScope(
       canPop:
           !_keyboard.isOpen &&
           _pending == 0 &&
@@ -687,6 +691,10 @@ class _FitnessWorkoutPageState extends ConsumerState<FitnessWorkoutPage> {
           ),
         ),
       ),
+    );
+    return AccountScopedEditorGate(
+      enabled: space?.isCloud ?? true,
+      child: content,
     );
   }
 }

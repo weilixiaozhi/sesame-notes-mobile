@@ -9,9 +9,11 @@ import '../../../data/models/private_book.dart';
 import '../../../l10n/app_localizations.dart';
 import 'package:sesame_notes/navigation/route_consts.dart';
 import '../../../shared/providers/fitness_space_provider.dart';
+import '../../../shared/providers/unavailable_account_books_provider.dart';
 import '../../../shared/providers/sync_providers.dart';
 import '../../../shared/widgets/widgets.dart';
 import '../../../shared/widgets/book_overview_card.dart';
+import '../../auth/presentation/unavailable_account_books_section.dart';
 import '../../../theme/dimens.dart';
 import '../../../theme/icons/app_icons.dart';
 
@@ -119,6 +121,9 @@ class FitnessSpacesPage extends ConsumerWidget {
                         ],
                         if (books.isEmpty)
                           BookSectionEmpty(text: l.fitnessNoSpaces),
+                        const UnavailableAccountBooksSection(
+                          domain: UnavailableBookDomain.fitnessSpaces,
+                        ),
                       ],
                     ),
                   ),

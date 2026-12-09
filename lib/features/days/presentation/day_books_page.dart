@@ -17,6 +17,8 @@ import 'package:sesame_notes/providers/book_selection_actions.dart';
 import 'package:sesame_notes/navigation/route_consts.dart';
 import 'package:sesame_notes/shared/providers/account_state_provider.dart';
 import 'package:sesame_notes/shared/providers/day_sync_status_provider.dart';
+import 'package:sesame_notes/shared/providers/unavailable_account_books_provider.dart';
+import 'package:sesame_notes/features/auth/presentation/unavailable_account_books_section.dart';
 import 'package:sesame_notes/shared/widgets/widgets.dart';
 import 'package:sesame_notes/shared/widgets/book_overview_card.dart';
 import 'package:sesame_notes/shared/widgets/day_book_counts.dart';
@@ -91,6 +93,9 @@ class DayBooksPage extends ConsumerWidget {
                                   .firstOrNull,
                             ),
                         ],
+                        const UnavailableAccountBooksSection(
+                          domain: UnavailableBookDomain.dayBooks,
+                        ),
                       ],
                     ),
                   ),

@@ -14,18 +14,23 @@ import 'package:sesame_notes/core/logging/logger_service.dart';
 /// 撤销已完成，或服务端确认该刷新凭证已失效；其余结果均需保留待办。
 enum SessionRevocationResult { revoked, credentialInvalid }
 
-/// 刷新失败是否代表本地刷新凭证已不可用：401 表示服务端拒绝该凭据，
-/// 400 校验错误表示凭据内容非法。网络、限流、服务端故障与来源拒绝仍可重试。
+/// 刷新失败是否代表本地刷新凭证已不可用：只有服务端业务判定失效，
+/// 或 400 校验判定令牌内容非法。网络、限流、5xx、403 与无业务码的 401
+/// （网关、反代、错误页）都不能证明凭证失效，必须保留凭证等待重试。
 bool refreshCredentialUnusable(DioException error) =>
-    error.response?.statusCode == 401 || _isRefreshValidationRejection(error);
+    refreshCredentialConfirmedInvalid(error) ||
+    _isRefreshValidationRejection(error);
 
 /// 服务端是否明确判定刷新凭证失效，区别于网关等其他来源的非业务 401。
+///
+/// 空令牌由请求校验拒绝为 `REFRESH_TOKEN_REQUIRED`，携带但不可用的令牌
+/// 返回 `INVALID_REFRESH_TOKEN`，两者都代表该凭证不再可用。
 bool refreshCredentialConfirmedInvalid(DioException error) {
   if (error.requestOptions.path != '/api/v1/auth/refresh') return false;
   final body = error.response?.data;
-  return error.response?.statusCode == 401 &&
-      body is Map &&
-      body['code'] == 'INVALID_REFRESH_TOKEN';
+  if (error.response?.statusCode != 401 || body is! Map) return false;
+  final code = body['code'];
+  return code == 'INVALID_REFRESH_TOKEN' || code == 'REFRESH_TOKEN_REQUIRED';
 }
 
 /// 刷新凭证是否被服务端拒绝：业务 401，或请求校验判定令牌格式非法。

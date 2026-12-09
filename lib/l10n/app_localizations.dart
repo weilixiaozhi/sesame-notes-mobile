@@ -5039,7 +5039,7 @@ abstract class AppLocalizations {
   /// No description provided for @profileLogoutHint.
   ///
   /// In en, this message translates to:
-  /// **'Signing out keeps all local books on this device. Cloud books remain in your account and can be synced after you sign in again; unsynced cloud edits and unsaved changes on this device will be lost.'**
+  /// **'Signing out keeps all local books on this device. Cloud books remain in your account and can be synced after you sign in again.'**
   String get profileLogoutHint;
 
   /// No description provided for @profileLogoutConfirmTitle.
@@ -5051,7 +5051,7 @@ abstract class AppLocalizations {
   /// No description provided for @profileLogoutConfirmMessage.
   ///
   /// In en, this message translates to:
-  /// **'Are you sure you want to sign out?'**
+  /// **'Sign out of this account? Any unsaved or unsynced content will be lost.'**
   String get profileLogoutConfirmMessage;
 
   /// No description provided for @profileBasicInfo.
@@ -6065,14 +6065,50 @@ abstract class AppLocalizations {
   /// No description provided for @memoUnavailable.
   ///
   /// In en, this message translates to:
-  /// **'The book or account changed. Reopen it to continue; unsaved input is kept for the original account.'**
+  /// **'The book or account changed. Reopen it to continue.'**
   String get memoUnavailable;
 
-  /// No description provided for @memoAccountExited.
+  /// No description provided for @unavailableCloudBooksTitle.
   ///
   /// In en, this message translates to:
-  /// **'The account has signed out. You cannot continue editing this memo; editing has been paused.'**
-  String get memoAccountExited;
+  /// **'Books from a signed-out account'**
+  String get unavailableCloudBooksTitle;
+
+  /// No description provided for @unavailableCloudBooksSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Account signed out — unavailable'**
+  String get unavailableCloudBooksSubtitle;
+
+  /// No description provided for @unavailableCloudBooksCleanup.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear old account data'**
+  String get unavailableCloudBooksCleanup;
+
+  /// No description provided for @unavailableCloudBooksCleanupTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear old account data?'**
+  String get unavailableCloudBooksCleanupTitle;
+
+  /// No description provided for @unavailableCloudBooksCleanupMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'This removes the cached cloud books, unsynced changes and profile cache of signed-out accounts from this device. Data stored in those accounts is not affected. This cannot be undone.'**
+  String get unavailableCloudBooksCleanupMessage;
+
+  /// No description provided for @unavailableCloudBooksCleanupDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Old account data cleared'**
+  String get unavailableCloudBooksCleanupDone;
+
+  /// No description provided for @unavailableCloudBooksCleanupFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not clear old account data. Please try again.'**
+  String get unavailableCloudBooksCleanupFailed;
 
   /// No description provided for @memoDownloadRequired.
   ///

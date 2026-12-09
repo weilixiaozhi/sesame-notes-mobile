@@ -9,6 +9,8 @@ import 'package:sesame_notes/data/models.dart';
 import 'package:sesame_notes/domain/fitness/fitness_rules.dart';
 import 'package:sesame_notes/l10n/app_localizations.dart';
 import 'package:sesame_notes/features/fitness/application/fitness_catalog_provider.dart';
+import 'package:sesame_notes/shared/providers/fitness_space_provider.dart';
+import 'package:sesame_notes/shared/widgets/account_scoped_editor_gate.dart';
 import 'package:sesame_notes/shared/widgets/app_form_section.dart';
 import 'package:sesame_notes/shared/widgets/widgets.dart';
 import 'package:sesame_notes/theme/dimens.dart';
@@ -103,7 +105,9 @@ class _FitnessTemplateEditPageState
     }
     final catalog = ref.watch(fitnessCatalogProvider);
     final preferences = ref.watch(fitnessPreferencesProvider);
-    return PopScope(
+    // 新模板固定写入打开时的训练空间，空间归属决定是否为账号域。
+    final space = ref.watch(currentFitnessSpaceProvider).value;
+    final content = PopScope(
       canPop: !_keyboard.isOpen && !_saving && !_editingExercises,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop && _keyboard.isOpen) _keyboard.close();
@@ -266,6 +270,10 @@ class _FitnessTemplateEditPageState
           ),
         ),
       ),
+    );
+    return AccountScopedEditorGate(
+      enabled: space?.isCloud ?? true,
+      child: content,
     );
   }
 }

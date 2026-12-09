@@ -32,6 +32,7 @@ import 'package:sesame_notes/theme/typography.dart';
 import 'package:sesame_notes/theme/icons/app_icons.dart';
 import 'package:sesame_notes/shared/widgets/app_sheet.dart'
     show AppEditorHeader;
+import 'package:sesame_notes/shared/widgets/account_scoped_editor_gate.dart';
 import 'package:sesame_notes/shared/widgets/keypad_constants.dart';
 import 'package:sesame_notes/shared/formatting/category_utils.dart';
 import 'package:sesame_notes/utils/currency/decimal_money.dart';
@@ -118,6 +119,9 @@ class _TransactionEditorSheetState
   String? _submitError;
   late final String _ledgerId;
   late final LedgerDisplayItem? _openedLedger;
+
+  /// 云账本编辑页跟随账号关闭；本机账本不受账号退出/换号影响。
+  late final bool _cloudLedger;
   late final String? _accountId;
   late final int _identityGeneration;
 
@@ -132,6 +136,7 @@ class _TransactionEditorSheetState
     super.initState();
     _ledgerId = widget.ledgerId ?? ref.read(currentLedgerIdProvider);
     _openedLedger = ref.read(ledgerDisplayByIdProvider(_ledgerId)).value;
+    _cloudLedger = _openedLedger?.isCloudLedger ?? true;
     _accountId = ref.read(currentAccountIdProvider);
     _identityGeneration = ref.read(authIdentityGenerationProvider);
     // 编辑期间保留已经解析的身份，退出编辑器后随订阅释放，避免提交时重复预读。
@@ -514,35 +519,38 @@ class _TransactionEditorSheetState
         : fixedLedger.value?.isArchived == true
         ? AppLocalizations.of(context).ledgersArchivedRestoreRequired
         : null;
-    return _TransactionEditorLayout(
-      header: _buildHeader(context, ledger?.aaEnabled ?? false),
-      categories: AbsorbPointer(
-        absorbing: _isSubmitting,
-        child: CategoryGridSection(
-          ledgerId: _ledgerId,
-          initialSelectedId: widget.initialCategoryId,
-          onCategorySelected: _onCategorySelected,
-          onSelectionUnavailable: _onCategoryUnavailable,
+    return AccountScopedEditorGate(
+      enabled: _cloudLedger,
+      child: _TransactionEditorLayout(
+        header: _buildHeader(context, ledger?.aaEnabled ?? false),
+        categories: AbsorbPointer(
+          absorbing: _isSubmitting,
+          child: CategoryGridSection(
+            ledgerId: _ledgerId,
+            initialSelectedId: widget.initialCategoryId,
+            onCategorySelected: _onCategorySelected,
+            onSelectionUnavailable: _onCategoryUnavailable,
+          ),
         ),
-      ),
-      note: _NoteInputRow(
-        noteController: _noteCtrl,
-        noteFocusNode: _noteFocusNode,
-        onNotePicked: _onNotePicked,
-        readOnly: _isSubmitting,
-      ),
-      amount: AmountInputPanel(
-        ledgerId: _ledgerId,
-        baseCurrency: normalizeLedgerCurrency(ledger?.currency),
-        initialAmount: widget.initialAmount,
-        initialCurrencyCode: widget.initialCurrencyCode,
-        initialNativeAmount: widget.initialNativeAmount,
-        date: _date,
-        onPickDate: _pickDate,
-        categorySelected: _selectedCategory != null && contextReady,
-        isSubmitting: _isSubmitting,
-        onSubmit: _onSubmit,
-        errorMessage: _submitError ?? contextError,
+        note: _NoteInputRow(
+          noteController: _noteCtrl,
+          noteFocusNode: _noteFocusNode,
+          onNotePicked: _onNotePicked,
+          readOnly: _isSubmitting,
+        ),
+        amount: AmountInputPanel(
+          ledgerId: _ledgerId,
+          baseCurrency: normalizeLedgerCurrency(ledger?.currency),
+          initialAmount: widget.initialAmount,
+          initialCurrencyCode: widget.initialCurrencyCode,
+          initialNativeAmount: widget.initialNativeAmount,
+          date: _date,
+          onPickDate: _pickDate,
+          categorySelected: _selectedCategory != null && contextReady,
+          isSubmitting: _isSubmitting,
+          onSubmit: _onSubmit,
+          errorMessage: _submitError ?? contextError,
+        ),
       ),
     );
   }

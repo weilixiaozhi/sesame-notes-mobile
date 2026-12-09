@@ -32,6 +32,8 @@ import 'package:sesame_notes/infrastructure/api/api_error_mapper.dart';
 import 'package:sesame_notes/infrastructure/api/api_client_provider.dart';
 import 'package:sesame_notes/shared/providers/account_state_provider.dart';
 import 'package:sesame_notes/shared/providers/cloud_ledger_download_providers.dart';
+import 'package:sesame_notes/shared/providers/unavailable_account_books_provider.dart';
+import 'package:sesame_notes/features/auth/presentation/unavailable_account_books_section.dart';
 import 'package:sesame_notes/shared/formatting/format_utils.dart';
 import 'package:sesame_notes/shared/presentation/minimum_refresh_duration.dart';
 import 'package:sesame_notes/l10n/app_localizations.dart';
@@ -223,6 +225,10 @@ class _LedgersPageState extends ConsumerState<LedgersPage> {
           BookSectionTitle(title: l10n.ledgersSectionLocal),
           ...localOnly.map(card),
         ],
+        if (!widget.archived)
+          const UnavailableAccountBooksSection(
+            domain: UnavailableBookDomain.ledgers,
+          ),
         const SizedBox(height: 60.0),
       ],
     );

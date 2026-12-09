@@ -7,6 +7,7 @@ import 'package:sesame_notes/features/auth/application/account_providers.dart';
 import 'package:sesame_notes/features/settings/presentation/widgets/settings_selection.dart';
 import 'package:sesame_notes/features/auth/application/auth_actions.dart';
 import 'package:sesame_notes/l10n/app_localizations.dart';
+import 'package:sesame_notes/shared/widgets/account_scoped_editor_gate.dart';
 import 'package:sesame_notes/shared/widgets/widgets.dart';
 import 'package:sesame_notes/theme/colors.dart';
 import 'package:sesame_notes/theme/dimens.dart';
@@ -83,7 +84,7 @@ class _EditNicknamePageState extends ConsumerState<EditNicknamePage> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    return Scaffold(
+    final content = Scaffold(
       backgroundColor: AppTokens.scaffoldBackground(context),
       body: Column(
         children: [
@@ -212,6 +213,7 @@ class _EditNicknamePageState extends ConsumerState<EditNicknamePage> {
         ],
       ),
     );
+    return AccountScopedEditorGate(enabled: true, child: content);
   }
 }
 
@@ -256,7 +258,7 @@ class _EditGenderPageState extends ConsumerState<EditGenderPage> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     // 与语言、深色模式共用公共单选页样式，只有保存动作与隐私提示是本页专有。
-    return SettingsSelection<String>(
+    final content = SettingsSelection<String>(
       title: l10n.editGenderTitle,
       options: {
         'UNSPECIFIED': l10n.profileGenderUnset,
@@ -281,5 +283,6 @@ class _EditGenderPageState extends ConsumerState<EditGenderPage> {
         ).copyWith(color: AppTokens.textTertiary(context)),
       ),
     );
+    return AccountScopedEditorGate(enabled: true, child: content);
   }
 }

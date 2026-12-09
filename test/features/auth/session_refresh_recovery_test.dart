@@ -307,17 +307,9 @@ void main() {
   }
 
   for (final scenario in [
-    (
-      name: '服务端明确判定凭证失效',
-      body: rejectedBody(401, 'INVALID_REFRESH_TOKEN'),
-      needsRevocation: false,
-    ),
-    (name: '网关 401 无业务码', body: _response(401), needsRevocation: true),
-    (
-      name: '刷新返回 400 校验错误',
-      body: rejectedBody(400, 'VALIDATION_ERROR'),
-      needsRevocation: true,
-    ),
+    (name: '服务端明确判定凭证失效', body: rejectedBody(401, 'INVALID_REFRESH_TOKEN')),
+    (name: '服务端判定缺少刷新令牌', body: rejectedBody(401, 'REFRESH_TOKEN_REQUIRED')),
+    (name: '刷新返回 400 校验错误', body: rejectedBody(400, 'VALIDATION_ERROR')),
   ]) {
     test('${scenario.name}时清除本地凭证并登出', () async {
       restorePendingIdentity();
@@ -338,13 +330,31 @@ void main() {
       expect(rawInvalid.value, isNull, reason: '清理成功后失效事实完成使命');
       expect(container.read(authSessionProvider), isNull);
       expect(container.read(accountStateProvider).isAuthenticated, isFalse);
-      // 只有服务端明确判定失效时不需要撤销待办，其余来源必须保留撤销入口。
-      expect(
-        rawMarkers.value,
-        scenario.needsRevocation ? contains('old-refresh') : isNull,
-      );
+      expect(rawMarkers.value, isNull, reason: '服务端已确认凭证失效，没有可撤销材料');
     });
   }
+
+  test('网关 401 无业务码保留凭证与会话，按可重试处理', () async {
+    restorePendingIdentity();
+    container.read(apiClientProvider).dio.httpClientAdapter = _Adapter((
+      options,
+    ) {
+      if (options.path == '/api/v1/auth/refresh') return _response(401);
+      return _response(401);
+    });
+
+    await expectLater(
+      container.read(authSessionProvider.notifier).refresh(),
+      throwsA(isA<DioException>()),
+    );
+    await _settle();
+
+    expect(raw.value, contains('old-refresh'), reason: '无业务码 401 不能证明凭证失效');
+    expect(rawInvalid.value, isNull);
+    expect(container.read(authSessionProvider)?.accessToken, 'expired');
+    expect(container.read(accountStateProvider).isAuthenticated, isTrue);
+    expect(rawMarkers.value, isNull, reason: '保留凭证期间不产生撤销待办');
+  });
 
   test('残留凭证清理失败时保留失效事实，下次启动不恢复登录态并继续清理', () async {
     restorePendingIdentity();

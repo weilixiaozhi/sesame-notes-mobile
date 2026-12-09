@@ -17,6 +17,7 @@ import 'package:sesame_notes/l10n/app_localizations.dart';
 import 'package:sesame_notes/shared/widgets/app_sheet.dart'
     show AppEditorHeader;
 import 'package:sesame_notes/shared/widgets/app_form_section.dart';
+import 'package:sesame_notes/shared/widgets/account_scoped_editor_gate.dart';
 import 'package:sesame_notes/shared/widgets/app_date_field.dart';
 import 'package:sesame_notes/shared/widgets/widgets.dart';
 import 'package:sesame_notes/theme/colors.dart';
@@ -289,7 +290,8 @@ class _DayEventEditorState extends ConsumerState<DayEventEditor> {
         _category == DayCategory.stage ||
         _category == DayCategory.countdown &&
             _countdown == DayCountdownMode.intervalDays;
-    return SafeArea(
+    // 编辑对象固定属于打开时的日子本：云端日子本属账号域，本机日子本保持可编辑。
+    final content = SafeArea(
       top: false,
       child: AppSheet(
         header: AppEditorHeader(
@@ -431,6 +433,10 @@ class _DayEventEditorState extends ConsumerState<DayEventEditor> {
           ],
         ),
       ),
+    );
+    return AccountScopedEditorGate(
+      enabled: widget.args.book.isCloud,
+      child: content,
     );
   }
 }
