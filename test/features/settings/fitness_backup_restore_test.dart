@@ -27,7 +27,7 @@ void main() {
   final account = fitnessId(800), otherAccount = fitnessId(801);
   setUp(() async {
     resetGlobalTestState();
-    temp = await Directory('Temp').createTemp('fitness-spaces-backup-');
+    temp = await createTestTempDirectory('fitness-spaces-backup-');
     final file = File('${temp.path}/source.sqlite');
     source = SesameDatabase.withExecutor(NativeDatabase(file));
     live = SesameDatabase.withExecutor(NativeDatabase.memory());

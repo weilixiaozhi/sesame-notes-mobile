@@ -88,7 +88,7 @@ void main() {
 
   setUp(() async {
     resetGlobalTestState();
-    temp = await Directory('Temp').absolute.createTemp('day-export-actions-');
+    temp = await createTestTempDirectory('day-export-actions-');
     db = SesameDatabase.withExecutor(NativeDatabase.memory());
     days = DayRepository(db, validateAndProject: validateAndProject);
     await days.createBook(id: a, name: '日子A');

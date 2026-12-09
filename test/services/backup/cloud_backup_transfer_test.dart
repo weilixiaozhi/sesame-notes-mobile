@@ -4,6 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sesame_cloud_backup/sesame_cloud_backup.dart';
 import 'package:sesame_notes/infrastructure/backup/cloud_backup_transfer.dart';
 
+import '../../helpers/test_isolation.dart';
+
 /// 使用文件流完成真正传输，存储层直接实现统一文件接口。
 class _FileStorage extends Fake implements CloudStorageService {
   /// 本地文件模拟隔离的远程对象，保留条件创建语义。
@@ -43,7 +45,7 @@ class _FileStorage extends Fake implements CloudStorageService {
 /// 验证跨分块 Base64 编解码保持旧协议字节，并清理临时中间文件。
 void main() {
   test('大文件上传下载逐块编码并保留原始字节', () async {
-    final dir = await Directory('Temp').createTemp('stream-backup-');
+    final dir = await createTestTempDirectory('stream-backup-');
     try {
       final source = File('${dir.path}/source.snbak');
       final sink = source.openWrite();
@@ -89,7 +91,7 @@ void main() {
   });
 
   test('缺失对象返回 false，身份失效不上传并清理编码中间文件', () async {
-    final dir = await Directory('Temp').createTemp('stream-backup-boundary-');
+    final dir = await createTestTempDirectory('stream-backup-boundary-');
     try {
       final source = File('${dir.path}/source.snbak');
       await source.writeAsBytes([0, 1, 2, 255]);

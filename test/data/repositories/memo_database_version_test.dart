@@ -8,6 +8,8 @@ import 'package:sesame_notes/core/logging/logger_service.dart';
 import 'package:sesame_notes/data/db.dart';
 import 'package:sqlite3/sqlite3.dart' as sql;
 
+import '../../helpers/test_isolation.dart';
+
 /// 用固定凭证列构造不受支持的活动数据库，验证拒绝时完整保留原记录。
 const _v1MemoEntries = '''
 CREATE TABLE memo_entries (
@@ -42,7 +44,7 @@ void main() {
 
   setUp(() async {
     try {
-      temp = await Directory('Temp').createTemp('memo-version-');
+      temp = await createTestTempDirectory('memo-version-');
       file = File(p.join(temp.path, 'sesame.sqlite'));
     } catch (error, stackTrace) {
       logger.error('MemoSchemaTest', '数据库测试文件创建失败', error, stackTrace);

@@ -23,7 +23,7 @@ void main() {
   late BackupImportService service;
   setUp(() async {
     resetGlobalTestState();
-    temp = await Directory('Temp').createTemp('day-backup-session-');
+    temp = await createTestTempDirectory('day-backup-session-');
     live = SesameDatabase.withExecutor(NativeDatabase.memory());
     service = BackupImportService(tempDirOverride: temp);
   });

@@ -126,7 +126,7 @@ void main() {
   });
 
   test('当前空业务结构可读，缺少业务表时拒绝且不修改文件', () async {
-    final temp = await Directory('Temp').createTemp('day-readonly-');
+    final temp = await createTestTempDirectory('day-readonly-');
     addTearDown(() => temp.delete(recursive: true));
     final file = File('${temp.path}/source.sqlite');
     final src = SesameDatabase.withExecutor(NativeDatabase(file));
