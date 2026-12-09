@@ -30,18 +30,24 @@ import '../../helpers/bound_ledger_seed.dart';
 class _MemoryStore implements SecureStore {
   String? value;
   Future<void> Function(String value)? beforeWrite;
+  bool failDelete = false;
+  bool failWrite = false;
 
   @override
   Future<String?> read() async => value;
 
   @override
   Future<void> write(String value) async {
+    if (failWrite) throw StateError('安全存储不可用');
     await beforeWrite?.call(value);
     this.value = value;
   }
 
   @override
-  Future<void> delete() async => value = null;
+  Future<void> delete() async {
+    if (failDelete) throw StateError('安全存储删除失败');
+    value = null;
+  }
 }
 
 class _MockSyncService extends Mock implements SyncService {}
@@ -107,12 +113,14 @@ void main() {
   late LocalRepository repo;
   late _MemoryStore raw;
   late _MemoryStore rawMarkers;
+  late _MemoryStore rawInvalid;
   late _MockSyncService sync;
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     raw = _MemoryStore();
     rawMarkers = _MemoryStore();
+    rawInvalid = _MemoryStore();
     await raw.write(
       const ActiveCredential(
         userId: 'user-1',
@@ -131,7 +139,11 @@ void main() {
           const ApiConfig(baseUrl: 'https://example.test'),
         ),
         secureAccountStoreProvider.overrideWithValue(
-          SecureAccountStore(raw, logoutMarkerStore: rawMarkers),
+          SecureAccountStore(
+            raw,
+            logoutMarkerStore: rawMarkers,
+            invalidCredentialStore: rawInvalid,
+          ),
         ),
         databaseProvider.overrideWithValue(db),
         repositoryProvider.overrideWithValue(repo),
@@ -230,7 +242,7 @@ void main() {
   });
 
   for (final status in [400, 403, 429, 500]) {
-    test('刷新返回 $status 时保留凭证、会话及云账本，下次请求仍可重试', () async {
+    test('刷新返回 $status 且非凭证校验失败时保留凭证、会话及云账本，下次请求仍可重试', () async {
       await seedBoundLedger(db, accountId: null, id: 'cloud-1', name: '云账本');
       container
           .read(accountStateProvider.notifier)
@@ -268,6 +280,145 @@ void main() {
       expect(await repo.getLedgerById('cloud-1'), isNotNull);
     });
   }
+
+  /// 构造刷新接口的明确业务结果（401 或 400 的 code）。
+  ResponseBody rejectedBody(int status, String code) => ResponseBody.fromString(
+    jsonEncode({'code': code}),
+    status,
+    headers: {
+      Headers.contentTypeHeader: [Headers.jsonContentType],
+    },
+  );
+
+  /// 已恢复本地身份但尚未建立内存会话，与启动后首次刷新的现场一致。
+  void restorePendingIdentity() {
+    container
+        .read(accountStateProvider.notifier)
+        .restorePending(userId: 'user-1');
+    container
+        .read(authSessionProvider.notifier)
+        .signIn(
+          const AuthSession(
+            accessToken: 'expired',
+            userId: 'user-1',
+            deviceId: 'device-1',
+          ),
+        );
+  }
+
+  for (final scenario in [
+    (
+      name: '服务端明确判定凭证失效',
+      body: rejectedBody(401, 'INVALID_REFRESH_TOKEN'),
+      needsRevocation: false,
+    ),
+    (name: '网关 401 无业务码', body: _response(401), needsRevocation: true),
+    (
+      name: '刷新返回 400 校验错误',
+      body: rejectedBody(400, 'VALIDATION_ERROR'),
+      needsRevocation: true,
+    ),
+  ]) {
+    test('${scenario.name}时清除本地凭证并登出', () async {
+      restorePendingIdentity();
+      container.read(apiClientProvider).dio.httpClientAdapter = _Adapter((
+        options,
+      ) {
+        if (options.path == '/api/v1/auth/refresh') return scenario.body;
+        return _response(401);
+      });
+
+      await expectLater(
+        container.read(authSessionProvider.notifier).refresh(),
+        throwsA(isA<DioException>()),
+      );
+      await _settle();
+
+      expect(raw.value, isNull);
+      expect(rawInvalid.value, isNull, reason: '清理成功后失效事实完成使命');
+      expect(container.read(authSessionProvider), isNull);
+      expect(container.read(accountStateProvider).isAuthenticated, isFalse);
+      // 只有服务端明确判定失效时不需要撤销待办，其余来源必须保留撤销入口。
+      expect(
+        rawMarkers.value,
+        scenario.needsRevocation ? contains('old-refresh') : isNull,
+      );
+    });
+  }
+
+  test('残留凭证清理失败时保留失效事实，下次启动不恢复登录态并继续清理', () async {
+    restorePendingIdentity();
+    raw.failDelete = true;
+    container.read(apiClientProvider).dio.httpClientAdapter = _Adapter((
+      options,
+    ) {
+      if (options.path == '/api/v1/auth/refresh') {
+        return rejectedBody(401, 'INVALID_REFRESH_TOKEN');
+      }
+      return _response(401);
+    });
+
+    await expectLater(
+      container.read(authSessionProvider.notifier).refresh(),
+      throwsA(isA<DioException>()),
+    );
+    await _settle();
+
+    expect(raw.value, contains('old-refresh'), reason: '磁盘残留仍在');
+    expect(rawInvalid.value, contains('old-refresh'), reason: '失效事实必须持久化');
+    expect(container.read(authSessionProvider), isNull);
+
+    /// 重新装配启动恢复，仅复用落盘数据，不复用内存状态。
+    ProviderContainer restart() => ProviderContainer(
+      overrides: [
+        apiConfigProvider.overrideWithValue(
+          const ApiConfig(baseUrl: 'https://example.test'),
+        ),
+        secureAccountStoreProvider.overrideWithValue(
+          SecureAccountStore(
+            raw,
+            pendingStore: _MemoryStore(),
+            logoutMarkerStore: rawMarkers,
+            invalidCredentialStore: rawInvalid,
+          ),
+        ),
+        databaseProvider.overrideWithValue(db),
+        repositoryProvider.overrideWithValue(repo),
+      ],
+    );
+
+    final first = restart();
+    addTearDown(first.dispose);
+    await first.read(accountBootstrapProvider.future);
+    expect(
+      first.read(accountStateProvider).isAuthenticated,
+      isFalse,
+      reason: '残留凭证不能恢复成已登录态',
+    );
+    expect(raw.value, contains('old-refresh'), reason: '删除仍失败，残留保留');
+    expect(rawInvalid.value, contains('old-refresh'));
+
+    raw.failDelete = false;
+    final second = restart();
+    addTearDown(second.dispose);
+    await second.read(accountBootstrapProvider.future);
+    expect(raw.value, isNull, reason: '后续启动继续清理残留材料');
+    expect(rawInvalid.value, isNull);
+    expect(second.read(accountStateProvider).isAuthenticated, isFalse);
+  });
+
+  test('失效事实不再对应当前凭证时清除，不影响新账号恢复', () async {
+    await rawInvalid.write(
+      const ActiveCredential(
+        userId: 'user-1',
+        deviceId: 'device-1',
+        refreshToken: 'stale-refresh',
+      ).encode(),
+    );
+    await container.read(accountBootstrapProvider.future);
+    expect(rawInvalid.value, isNull);
+    expect(container.read(accountStateProvider).isAuthenticated, isTrue);
+  });
 
   for (final restore in [false, true]) {
     test('${restore ? '全量恢复' : '退出清理'}期间下拉不得恢复会话或启动同步', () async {
@@ -563,6 +714,7 @@ void main() {
             raw,
             pendingStore: _MemoryStore(),
             logoutMarkerStore: rawMarkers,
+            invalidCredentialStore: rawInvalid,
           ),
         ),
         repositoryProvider.overrideWithValue(repo),

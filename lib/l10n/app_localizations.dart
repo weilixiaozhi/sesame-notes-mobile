@@ -5039,7 +5039,7 @@ abstract class AppLocalizations {
   /// No description provided for @profileLogoutHint.
   ///
   /// In en, this message translates to:
-  /// **'Signing out keeps all local books on this device. Cloud books remain in your account and can be synced after you sign in again.'**
+  /// **'Signing out keeps all local books on this device. Cloud books remain in your account and can be synced after you sign in again; unsynced cloud edits and unsaved changes on this device will be lost.'**
   String get profileLogoutHint;
 
   /// No description provided for @profileLogoutConfirmTitle.
@@ -5053,30 +5053,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Are you sure you want to sign out?'**
   String get profileLogoutConfirmMessage;
-
-  /// No description provided for @profileLogoutPendingTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Unsynced changes'**
-  String get profileLogoutPendingTitle;
-
-  /// No description provided for @profileLogoutPendingMessage.
-  ///
-  /// In en, this message translates to:
-  /// **'These cloud books contain unsynced changes. “Keep local copies” copies the affected books to this device first. Unconfirmed category changes stay with this account so you can continue after signing in again.'**
-  String get profileLogoutPendingMessage;
-
-  /// No description provided for @profileLogoutSyncFirst.
-  ///
-  /// In en, this message translates to:
-  /// **'Sync first'**
-  String get profileLogoutSyncFirst;
-
-  /// No description provided for @profileLogoutKeepLocalCopy.
-  ///
-  /// In en, this message translates to:
-  /// **'Keep local copy and sign out'**
-  String get profileLogoutKeepLocalCopy;
 
   /// No description provided for @profileBasicInfo.
   ///
@@ -6091,6 +6067,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The book or account changed. Reopen it to continue; unsaved input is kept for the original account.'**
   String get memoUnavailable;
+
+  /// No description provided for @memoAccountExited.
+  ///
+  /// In en, this message translates to:
+  /// **'The account has signed out. You cannot continue editing this memo; editing has been paused.'**
+  String get memoAccountExited;
 
   /// No description provided for @memoDownloadRequired.
   ///

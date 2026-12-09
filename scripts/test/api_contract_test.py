@@ -9,7 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 ARTIFACT = ROOT / "api/openapi/sesame-notes-api-v1.0.0.json"
-EXPECTED_SHA256 = "C76C081DB3C5D8189FAAC226A4C32FEB3AEAE07E734B903C55DF89035EDCCC8F"
+EXPECTED_SHA256 = "1D98582C88C2BA3D0128E409CC19FCF485E703D8AA1D24BCB2317C1DD2C5305F"
 HTTP_METHODS = {"get", "post", "put", "patch", "delete"}
 ERROR_STATUSES = {"400", "401", "403", "404", "409", "500"}
 

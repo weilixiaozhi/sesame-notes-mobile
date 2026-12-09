@@ -256,7 +256,7 @@ class AuthSessionNotifier extends Notifier<AuthSession?> {
   /// 同步检查账号代次，避免在异步等待与提交之间使用已经过期的检查结果。
   bool _isCurrent(int generation) => ref.mounted && generation == _generation;
 
-  /// 刷新与提交前校验凭证归属；仅服务端明确返回 401 时删除当前凭证。
+  /// 刷新与提交前校验凭证归属；凭证已不可用时清除残留并登记失效事实。
   Future<String> _refreshOnce(int generation) async {
     final config = ref.read(apiConfigProvider);
     final store = ref.read(secureAccountStoreProvider);
@@ -325,43 +325,69 @@ class AuthSessionNotifier extends Notifier<AuthSession?> {
       if (!ref.mounted || !identical(ref.read(apiConfigProvider), config)) {
         return '';
       }
-      if (error.response?.statusCode == 401 && credential != null) {
-        if (!_isCurrent(generation)) return '';
-        final current = await store.load();
-        while (ref.mounted && _refreshPause != null) {
-          await _refreshPause!.future;
-        }
-        if (!_isCurrent(generation) ||
-            !identical(ref.read(apiConfigProvider), config) ||
-            current?.encode() != credential.encode()) {
-          return '';
-        }
-        try {
-          await store.clear();
-        } catch (clearError, clearStackTrace) {
-          logger.error(
-            'AuthRefresh',
-            '认证失效后清理凭证失败',
-            clearError,
-            clearStackTrace,
-          );
-        } finally {
-          while (ref.mounted && _refreshPause != null) {
-            await _refreshPause!.future;
-          }
-          if (_isCurrent(generation) &&
-              identical(ref.read(apiConfigProvider), config)) {
-            signOut();
-          }
-        }
-        logger.error('AuthRefresh', '认证失效，请重新登录', error, stackTrace);
-      } else {
+      // 网络、限流、服务端故障与来源拒绝只表示本轮不可用，保留凭证等待重试。
+      if (!refreshCredentialUnusable(error) || credential == null) {
         logger.warning(
           'AuthRefresh',
           '刷新暂不可用，保留凭证与会话待重试',
           safeErrorSummary(error),
         );
+        rethrow;
       }
+      if (!_isCurrent(generation)) return '';
+      final current = await store.load();
+      while (ref.mounted && _refreshPause != null) {
+        await _refreshPause!.future;
+      }
+      if (!_isCurrent(generation) ||
+          !identical(ref.read(apiConfigProvider), config) ||
+          current?.encode() != credential.encode()) {
+        return '';
+      }
+      // 先落失效事实：即使残留材料清除失败，下次启动也不能把旧凭证恢复成登录态。
+      try {
+        await store.markCredentialInvalid(credential);
+      } catch (_) {
+        // 存储层已记录失败原因；下面仍继续尝试清除残留材料并登记撤销待办。
+      }
+      // 撤销待办登记失败只影响服务端会话撤销，不阻断本地失效处理。
+      try {
+        if (refreshCredentialConfirmedInvalid(error)) {
+          // 服务端已明确判定材料失效，按已撤销处理，不再产生无谓的撤销重试。
+          await store.clearLogoutMarker(credential);
+        } else {
+          // 网关等其他来源的 401 无法证明服务端会话已失效，仍需要登记撤销待办。
+          await store.saveLogoutMarker(LogoutMarker(credential: credential));
+        }
+      } catch (markerError, markerStackTrace) {
+        logger.error(
+          'AuthRefresh',
+          '认证失效后的撤销待办更新失败',
+          markerError.runtimeType,
+          markerStackTrace,
+        );
+      }
+      try {
+        await store.clear();
+        // 残留材料确认清除后失效事实完成使命，撤销待办继续由启动恢复消费。
+        await store.clearInvalidCredential();
+      } catch (clearError, clearStackTrace) {
+        logger.error(
+          'AuthRefresh',
+          '认证失效后清理凭证失败，已保留失效事实供启动重试',
+          clearError,
+          clearStackTrace,
+        );
+      } finally {
+        while (ref.mounted && _refreshPause != null) {
+          await _refreshPause!.future;
+        }
+        if (_isCurrent(generation) &&
+            identical(ref.read(apiConfigProvider), config)) {
+          signOut();
+        }
+      }
+      logger.error('AuthRefresh', '认证失效，请重新登录', error, stackTrace);
       rethrow;
     } catch (error, stackTrace) {
       logger.error(

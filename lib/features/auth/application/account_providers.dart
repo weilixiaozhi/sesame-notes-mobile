@@ -18,6 +18,7 @@ import 'package:sesame_notes/shared/providers/database_providers.dart';
 import 'package:sesame_notes/core/storage/shared_preferences_provider.dart';
 import 'package:sesame_notes/shared/providers/sync_providers.dart';
 import 'package:sesame_notes/shared/providers/sync_state_providers.dart';
+import 'package:sesame_notes/sync/storage/orphan_sync_changes.dart';
 
 // 账号状态（AccountState/AccountStateNotifier/accountStateProvider）
 // 定义于 shared/providers/account_state_provider.dart，此处提供统一出口。
@@ -58,11 +59,47 @@ final accountBootstrapProvider = FutureProvider<void>((ref) async {
   await ref.read(sharedPreferencesProvider.future);
   final store = ref.read(secureAccountStoreProvider);
   final credential = await store.load(requireReadable: true);
+  // 认证失效事实先于登录态恢复判断：残留凭证即使仍在磁盘上也不能恢复成已登录。
+  final invalid = await store.loadInvalidCredential();
+  if (invalid != null) {
+    if (credential != null && credential.refreshToken == invalid.refreshToken) {
+      try {
+        // 继续清理上次未完成的残留材料；失败时保留事实供下次启动再试。
+        await store.clear();
+        await store.clearInvalidCredential();
+      } catch (error, stackTrace) {
+        logger.error(
+          'AccountBootstrap',
+          '失效凭证残留清理失败，下次启动继续重试',
+          safeErrorSummary(error),
+          stackTrace,
+        );
+      }
+      await isolateCloudDataOnAuthFailure(ref);
+      return;
+    }
+    // 凭证已被替换或已不存在，失效事实不再对应当前登录态。
+    await store.clearInvalidCredential();
+  }
   if (credential == null) {
     // 未登录启动时同样只做隔离：云端账本按账号域不可访问（含当前账本回落），
     // 待推送变更保留在队列里，同账号重新登录后继续补推，不做任何内容删除。
     await isolateCloudDataOnAuthFailure(ref);
     return;
+  }
+  // 修复历史遗留的无归属变更：父本确为当前账号云本的队列行认领后继续同步。
+  try {
+    await claimOrphanSyncChanges(
+      ref.read(databaseProvider),
+      accountId: credential.userId,
+    );
+  } catch (error, stackTrace) {
+    logger.error(
+      'AccountBootstrap',
+      '历史无归属变更认领失败，保留原队列',
+      safeErrorSummary(error),
+      stackTrace,
+    );
   }
   final cache = ref.read(cloudProfileCacheProvider);
   final cached = cache.read(credential.userId);

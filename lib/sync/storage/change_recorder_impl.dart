@@ -6,6 +6,7 @@ import 'package:uuid/uuid.dart';
 import 'package:sesame_notes/data/db.dart';
 import 'package:sesame_notes/data/repositories/support/change_recorder.dart';
 import 'package:sesame_notes/core/logging/logger_service.dart';
+import 'package:sesame_notes/sync/storage/orphan_sync_changes.dart';
 
 /// ChangeRecorder 端口实现：把仓储登记的变更写入 sync_changes 表，
 /// 由 [SyncService] 消费并推送到服务端。
@@ -202,6 +203,24 @@ class ChangeRecorderImpl implements ChangeRecorder {
   Future<void> _record(SyncChangeRecord change) async {
     try {
       final accountId = _accountId;
+      // 云端本的变更必须带账号归属；账号已失效或正在切换时拒绝登记，
+      // 避免把页面残留的旧本写入无归属队列（永远不会推送也无法清理）。
+      if (accountId == null) {
+        final owner = await cloudChangeAccountId(
+          db,
+          entityType: change.entityType,
+          entityId: change.entityId,
+          ledgerId: change.ledgerId,
+        );
+        if (owner != null) {
+          logger.error(
+            'ChangeRecorder',
+            '账号已变化，拒绝登记云端本变更: ${change.entityType}/${change.entityId}',
+            'account_missing',
+          );
+          throw StateError('账号已变化，操作已暂停');
+        }
+      }
       await _enqueue(
         entityType: change.entityType,
         entityId: change.entityId,

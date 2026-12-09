@@ -3,7 +3,6 @@ import 'package:sesame_notes/domain/analytics/product_analytics_actions.dart';
 import 'package:sesame_notes/domain/analytics/product_analytics_context.dart';
 import 'package:sesame_notes/shared/presentation/analytics/product_analytics_page_state.dart';
 import 'package:sesame_notes/features/memos/application/memo_actions.dart';
-import 'package:sesame_notes/shared/providers/memo_editor_session_provider.dart';
 import 'package:sesame_notes/data/models/private_book.dart';
 import 'package:sesame_notes/utils/text_validation.dart';
 import 'package:sesame_notes/core/logging/logger_service.dart';
@@ -106,7 +105,6 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
 
   /// 被剪切、等待移动到新光标位置的图片引用。
   String? _pendingImageValue;
-  late final Set<Future<bool> Function()> _leaveGuards;
   StreamSubscription<DocChange>? _changes;
   bool _busy = false;
   bool _leave = false;
@@ -114,6 +112,9 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
   bool _creationRecorded = false;
   bool _explicitSaving = false;
   bool _saveFailed = false;
+
+  /// 账号退出提示只发一次，避免重建时重复打扰。
+  bool _accountExitNotified = false;
 
   /// 编辑态键盘与弹层状态；决定用户收起键盘时是否退出编辑。
   final _inputMode = MemoEditorInputMode();
@@ -249,7 +250,6 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
       ),
     );
     _draft.addListener(_saveChanged);
-    _leaveGuards = ref.read(memoEditorLeaveGuardsProvider)..add(_prepareLeave);
     _changes = _quill.document.changes.listen((_) {
       _restoreBlankTitle();
       _changed();
@@ -983,7 +983,6 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
     if (routeKey != null) {
       _analyticsPages.remove(routeKey, owner: _analyticsPageOwner);
     }
-    _leaveGuards.remove(_prepareLeave);
     WidgetsBinding.instance.removeObserver(this);
     _changes?.cancel();
     _focusRequest.dispose();
@@ -1006,6 +1005,24 @@ class _MemoEditorPageState extends ConsumerState<MemoEditorPage>
     final l = AppLocalizations.of(context);
     ref.watch(currentAccountIdProvider);
     ref.watch(authIdentityGenerationProvider);
+    ref.listen<String?>(currentAccountIdProvider, (previous, next) {
+      // 云端记忆在账号退出或换号后不能继续编辑：提示用户当前编辑已暂停。
+      // 本机本不属于账号域，不产生账号退出提示。
+      if (previous == null ||
+          next == previous ||
+          _accountExitNotified ||
+          widget.target.accountId == null) {
+        return;
+      }
+      if (next != widget.target.accountId) {
+        _accountExitNotified = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) {
+            showToast(context, AppLocalizations.of(context).memoAccountExited);
+          }
+        });
+      }
+    });
     final valid = _identityValid;
     final editing = valid && !_readOnly;
     // 查找只在只读态可用；浮层打开期间顶栏与底部胶囊换成查找 UI。

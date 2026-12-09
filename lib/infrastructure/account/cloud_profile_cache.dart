@@ -165,6 +165,32 @@ class CloudProfileCache {
       );
     }
   }
+
+  /// 清除除 [keepUserId] 外的全部账号资料缓存（跨账号登录时调用）。
+  ///
+  /// 部分历史账号可能已没有数据库行，不能只按数据库枚举清理；缓存键本身
+  /// 携带账号身份，按前缀枚举可覆盖这类残留。
+  Future<void> clearAllExcept(String? keepUserId) async {
+    try {
+      final keepKey = keepUserId == null ? null : _keyPrefix + keepUserId;
+      final keys = _prefs
+          .getKeys()
+          .where((key) => key.startsWith(_keyPrefix) && key != keepKey)
+          .toList();
+      for (final key in keys) {
+        if (!await _prefs.remove(key)) {
+          throw StateError('云资料缓存清除未被系统确认');
+        }
+      }
+    } catch (error, stackTrace) {
+      logger.error(
+        'CloudProfileCache',
+        '清除历史账号云资料缓存失败',
+        safeErrorSummary(error),
+        stackTrace,
+      );
+    }
+  }
 }
 
 /// 云资料缓存装配：经统一 SharedPreferences 出口读取（测试可整体替换注入）。

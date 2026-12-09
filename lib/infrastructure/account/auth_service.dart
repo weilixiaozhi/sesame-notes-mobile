@@ -14,6 +14,34 @@ import 'package:sesame_notes/core/logging/logger_service.dart';
 /// 撤销已完成，或服务端确认该刷新凭证已失效；其余结果均需保留待办。
 enum SessionRevocationResult { revoked, credentialInvalid }
 
+/// 刷新失败是否代表本地刷新凭证已不可用：401 表示服务端拒绝该凭据，
+/// 400 校验错误表示凭据内容非法。网络、限流、服务端故障与来源拒绝仍可重试。
+bool refreshCredentialUnusable(DioException error) =>
+    error.response?.statusCode == 401 || _isRefreshValidationRejection(error);
+
+/// 服务端是否明确判定刷新凭证失效，区别于网关等其他来源的非业务 401。
+bool refreshCredentialConfirmedInvalid(DioException error) {
+  if (error.requestOptions.path != '/api/v1/auth/refresh') return false;
+  final body = error.response?.data;
+  return error.response?.statusCode == 401 &&
+      body is Map &&
+      body['code'] == 'INVALID_REFRESH_TOKEN';
+}
+
+/// 刷新凭证是否被服务端拒绝：业务 401，或请求校验判定令牌格式非法。
+bool refreshCredentialRejected(DioException error) =>
+    refreshCredentialConfirmedInvalid(error) ||
+    _isRefreshValidationRejection(error);
+
+/// 旧版服务端对过短的刷新令牌返回 400 VALIDATION_ERROR，与 401 一样代表本地凭据不可用。
+bool _isRefreshValidationRejection(DioException error) {
+  if (error.requestOptions.path != '/api/v1/auth/refresh') return false;
+  final body = error.response?.data;
+  return error.response?.statusCode == 400 &&
+      body is Map &&
+      body['code'] == 'VALIDATION_ERROR';
+}
+
 /// 负责注册、登录、刷新和登出的认证服务。
 ///
 /// - Access Token 只放内存（短期 JWT）；
@@ -265,12 +293,8 @@ class AuthService {
       unsavedCredential = null;
       return SessionRevocationResult.revoked;
     } on DioException catch (error, stackTrace) {
-      final body = error.response?.data;
-      // 仅刷新接口的明确业务结果代表材料失效；普通 401 或撤销 401 继续重试。
-      if (error.requestOptions.path == '/api/v1/auth/refresh' &&
-          error.response?.statusCode == 401 &&
-          body is Map &&
-          body['code'] == 'INVALID_REFRESH_TOKEN') {
+      // 刷新接口确认材料失效或格式非法时视为已撤销；普通 401 或撤销 401 继续重试。
+      if (refreshCredentialRejected(error)) {
         return SessionRevocationResult.credentialInvalid;
       }
       logger.error(

@@ -1,6 +1,4 @@
-import 'package:sesame_notes/data/repositories/local/sync_issues_repository.dart';
 import 'package:sesame_notes/features/auth/application/local_book_migration.dart';
-import 'package:sesame_notes/shared/providers/memo_editor_session_provider.dart';
 import '../../helpers/fitness_space_fixture.dart';
 import '../../helpers/fitness_running_fixture.dart';
 import 'dart:async';
@@ -32,7 +30,6 @@ import 'package:sesame_notes/shared/providers/database_providers.dart';
 import 'package:sesame_notes/shared/providers/day_repository_provider.dart';
 import 'package:sesame_notes/shared/providers/memo_repository_provider.dart';
 import 'package:sesame_notes/data/models/memo.dart' as memos;
-import 'package:sesame_notes/data/models/memo_fields.dart';
 import 'package:sesame_notes/features/days/domain/day_date_rules.dart';
 import 'package:sesame_notes/shared/providers/cloud_ledger_download_providers.dart';
 import 'package:sesame_notes/shared/providers/sync_providers.dart';
@@ -403,10 +400,16 @@ void main() {
   });
 
   for (final switchAccount in [false, true]) {
-    test('${switchAccount ? '换号' : '退出'}被未同步修改阻断后恢复原账号唯一连接', () async {
+    test('${switchAccount ? '换号' : '退出'}不再被未推送修改阻断，旧账号域按确认丢弃', () async {
       verifyRealtimeWriteBarrier = true;
       await seedAccountA();
       await container.read(realtimeCoordinatorProvider).start();
+      when(
+        () => auth.revokeServerSession(
+          any(),
+          persistRotatedCredential: any(named: 'persistRotatedCredential'),
+        ),
+      ).thenAnswer((_) async => SessionRevocationResult.revoked);
       final coordinator = container.read(accountSwitchCoordinatorProvider);
       if (switchAccount) {
         expect(
@@ -414,23 +417,19 @@ void main() {
             candidate: candidateB(),
             onReconnect: null,
           ),
-          isFalse,
+          isTrue,
         );
+        expect(container.read(authSessionProvider)?.userId, userB);
+        expect(await rawStore.read(), contains('refresh-b'));
       } else {
-        await expectLater(
-          coordinator.logout(),
-          throwsA(isA<PendingChangesBlockedException>()),
-        );
+        await coordinator.logout();
+        expect(container.read(authSessionProvider), isNull);
+        expect(await rawStore.read(), isNull);
       }
       await pumpEventQueue();
-      expect(realtimeAccounts, [userA, userA]);
-      expect(
-        realtimeSockets.where((socket) => !socket.controller.isClosed),
-        hasLength(1),
-      );
-      expect(container.read(authSessionProvider)?.userId, userA);
-      await container.read(realtimeCoordinatorProvider).start();
-      expect(realtimeAccounts, [userA, userA], reason: '恢复后再次启动保持幂等');
+      // 未推送修改随账号域丢弃，账号操作本身必须成功。
+      expect(await repo.getLedgerById('ledger-a'), isNull);
+      expect(await db.select(db.syncChanges).get(), isEmpty);
     });
   }
 
@@ -470,61 +469,6 @@ void main() {
     );
   });
 
-  test('退出阻断开闸时的令牌轮换也等待写屏障释放后恢复连接', () async {
-    verifyRealtimeWriteBarrier = true;
-    await seedAccountA();
-    await container.read(realtimeCoordinatorProvider).start();
-    container.read(appSessionLifecycleProvider);
-    final subscription = container.listen(syncGateProvider, (previous, next) {
-      if (previous == true && !next) {
-        container.read(authSessionProvider.notifier).updateToken('rotated-a');
-      }
-    });
-    addTearDown(subscription.close);
-    await expectLater(
-      container.read(accountSwitchCoordinatorProvider).logout(),
-      throwsA(isA<PendingChangesBlockedException>()),
-    );
-    await pumpEventQueue();
-    expect(realtimeAccounts, [userA, userA]);
-    expect(container.read(authSessionProvider)?.accessToken, 'rotated-a');
-    expect(
-      realtimeSockets.where((socket) => !socket.controller.isClosed),
-      hasLength(1),
-    );
-  });
-
-  test('恢复取票挂起时退出阻断仍立即反馈，迟到票据只恢复原账号一个连接', () async {
-    verifyRealtimeWriteBarrier = true;
-    await seedAccountA();
-    await container.read(realtimeCoordinatorProvider).start();
-    final ticket = Completer<String>();
-    final fetching = Completer<void>();
-    pendingRealtimeTicket = () {
-      fetching.complete();
-      return ticket.future;
-    };
-    try {
-      await expectLater(
-        container.read(accountSwitchCoordinatorProvider).logout(),
-        throwsA(isA<PendingChangesBlockedException>()),
-      ).timeout(const Duration(seconds: 1));
-      await fetching.future;
-      expect(ticket.isCompleted, isFalse);
-      expect(realtimeSockets, hasLength(1));
-      expect(realtimeSockets.single.controller.isClosed, isTrue);
-      ticket.complete('restored-ticket');
-      await pumpEventQueue();
-      expect(realtimeAccounts, [userA, userA]);
-      expect(
-        realtimeSockets.where((socket) => !socket.controller.isClosed),
-        hasLength(1),
-      );
-    } finally {
-      if (!ticket.isCompleted) ticket.complete('cleanup-ticket');
-    }
-  });
-
   for (final switchAccount in [false, true]) {
     test('成功${switchAccount ? '换号只建立新账号连接' : '退出保持连接关闭'}', () async {
       verifyRealtimeWriteBarrier = true;
@@ -558,165 +502,116 @@ void main() {
     });
   }
 
-  for (final target in ['other-account', 'local', 'missing', 'unowned']) {
-    for (final risk in ['pending', 'conflict']) {
-      test('safetyFork 拒绝 $target 的 $risk，原凭证与请求完整保留', () async {
-        await seedAccountA(withPending: false);
-        String ledgerId;
-        if (target == 'other-account') {
-          ledgerId = await seedAccountCloudLedger('B 云账本', userB);
-        } else if (target == 'local') {
-          ledgerId = await repo.createLedger(
-            name: '本机账本',
-            storageMode: 'local',
-            localSelfId: 'local-self',
-          );
-        } else {
-          ledgerId = const Uuid().v4();
-          if (target == 'unowned') {
-            await db
-                .into(db.ledgers)
-                .insert(
-                  LedgersCompanion.insert(
-                    id: ledgerId,
-                    name: '归属未确定的账本',
-                    storageMode: const d.Value('cloud'),
-                    updatedAt: DateTime.utc(2026, 7, 5),
-                  ),
-                );
-          }
-        }
-        final mutationId = const Uuid().v4();
-        final entityId = const Uuid().v4();
-        final original = jsonEncode({
-          'mutation_id': mutationId,
-          'entity_type': 'transaction',
-          'entity_id': entityId,
-          'ledger_id': ledgerId,
-          'action': 'upsert',
-          'updated_at': '2026-07-05T00:00:00.123Z',
-          'payload': {'note': '原始待保护内容'},
-        });
-        if (risk == 'pending') {
-          await db
-              .into(db.syncChanges)
-              .insert(
-                SyncChangesCompanion.insert(
-                  entityType: 'transaction',
-                  entityId: entityId,
-                  ledgerId: d.Value(ledgerId),
-                  accountId: const d.Value(userA),
-                  action: 'upsert',
-                  payload: original,
-                  frozenRequest: d.Value(original),
-                  updatedAt: DateTime.utc(2026, 7, 5),
-                  mutationId: mutationId,
-                ),
-              );
-        } else {
-          await db
-              .into(db.syncConflicts)
-              .insert(
-                SyncConflictsCompanion.insert(
-                  id: entityId,
-                  accountId: const d.Value(userA),
-                  ledgerId: d.Value(ledgerId),
-                  entityType: 'transaction',
-                  entityId: entityId,
-                  localPayload: original,
-                  remotePayload: '{"note":"云端内容"}',
-                  baseRevision: 1,
-                  remoteRevision: 2,
-                  localMutationId: mutationId,
-                ),
-              );
-        }
-        final ledgersBefore = await db.select(db.ledgers).get();
-        final credentialBefore = await rawStore.read();
+  test('无凭证退出保留失效A的残留账本与未上传修改', () async {
+    await seedAccountA();
+    await rawStore.delete();
+    container.read(accountStateProvider.notifier).signOut();
+    await container.read(accountSwitchCoordinatorProvider).logout();
+    expect(await repo.getLedgerById('ledger-a'), isNotNull);
+    expect(
+      await (db.select(db.syncChanges)
+            ..where((c) => c.ledgerId.equals('ledger-a') & c.pushedAt.isNull()))
+          .get(),
+      hasLength(1),
+    );
+  });
 
-        await expectLater(
-          container
-              .read(accountSwitchCoordinatorProvider)
-              .logout(policy: AccountSwitchPolicy.safetyFork),
-          throwsA(
-            isA<StateError>().having(
-              (error) => error.message,
-              '错误说明',
-              contains('账号归属不完整'),
-            ),
+  test('登录B清理无凭证残留的A账号域，同账号重登仍完整保留', () async {
+    await seedAccountA();
+    final prefs = await SharedPreferences.getInstance();
+    final cache = CloudProfileCache(prefs);
+    await cache.write(
+      const CloudProfile(userId: userA, sesameNumber: '111111111'),
+    );
+    // 只有资料缓存、没有数据库行的历史账号同样不能在设备上残留。
+    await cache.write(
+      const CloudProfile(userId: 'user-c', sesameNumber: '333333333'),
+    );
+    final downloads = container.read(cloudLedgerDownloadStoreProvider);
+    await downloads.markPending(userA, 'ledger-a');
+    await db
+        .into(db.syncState)
+        .insert(
+          SyncStateCompanion.insert(
+            accountId: const d.Value(userA),
+            deviceId: 'device-a',
+            serverCursor: const d.Value('9'),
           ),
         );
-
-        expect(await rawStore.read(), credentialBefore);
-        expect(await rawMarker.read(), isNull);
-        expect(container.read(authSessionProvider)?.userId, userA);
-        expect(await db.select(db.ledgers).get(), ledgersBefore);
-        if (risk == 'pending') {
-          final change = await (db.select(
-            db.syncChanges,
-          )..where((row) => row.mutationId.equals(mutationId))).getSingle();
-          expect(change.payload, original);
-          expect(change.frozenRequest, original);
-          expect(change.pushedAt, isNull);
-        } else {
-          final conflict = await (db.select(
-            db.syncConflicts,
-          )..where((row) => row.id.equals(entityId))).getSingle();
-          expect(conflict.localPayload, original);
-          expect(conflict.remotePayload, '{"note":"云端内容"}');
-          expect(conflict.status, 'OPEN');
-        }
-      });
-    }
-  }
-
-  for (final loggedIn in [false, true]) {
-    test('${loggedIn ? 'B退出' : '无凭证退出'}保留失效A的账本与未上传修改', () async {
-      await seedAccountA();
-      await rawStore.delete();
-      container.read(accountStateProvider.notifier).signOut();
-      if (loggedIn) {
-        expect(
-          await container
-              .read(accountSwitchCoordinatorProvider)
-              .commitLogin(candidate: candidateB(), onReconnect: null),
-          isTrue,
+    await db
+        .into(db.syncConflicts)
+        .insert(
+          SyncConflictsCompanion.insert(
+            id: 'open-a',
+            accountId: const d.Value(userA),
+            ledgerId: const d.Value('ledger-a'),
+            entityType: 'transaction',
+            entityId: 'tx-a',
+            localPayload: '{}',
+            remotePayload: '{}',
+            baseRevision: 1,
+            remoteRevision: 2,
+            localMutationId: 'mutation-a',
+          ),
         );
-      }
-      when(
-        () => auth.revokeServerSession(
-          any(),
-          persistRotatedCredential: any(named: 'persistRotatedCredential'),
-        ),
-      ).thenAnswer((_) async => SessionRevocationResult.revoked);
-      await container.read(accountSwitchCoordinatorProvider).logout();
-      expect(await repo.getLedgerById('ledger-a'), isNotNull);
-      expect(
-        await (db.select(db.syncChanges)..where(
-              (c) => c.ledgerId.equals('ledger-a') & c.pushedAt.isNull(),
-            ))
-            .get(),
-        hasLength(1),
-      );
-    });
-  }
+    await db
+        .into(db.syncPullErrors)
+        .insert(
+          SyncPullErrorsCompanion.insert(
+            changeId: 'pull-a',
+            accountId: const d.Value(userA),
+            ledgerId: const d.Value('ledger-a'),
+            entityType: 'transaction',
+            entityId: 'tx-a',
+            action: 'upsert',
+            rawChangeJson: '{}',
+          ),
+        );
+    // 模拟自动失效后凭证已清、账号域仍残留。
+    await rawStore.delete();
+    container.read(accountStateProvider.notifier).signOut();
+    when(
+      () => auth.revokeServerSession(
+        any(),
+        persistRotatedCredential: any(named: 'persistRotatedCredential'),
+      ),
+    ).thenAnswer((_) async => SessionRevocationResult.revoked);
 
-  test('仅健身未同步也阻断退出，保护失败不清除源，重试保留本机和其他账号', () async {
+    expect(
+      await container
+          .read(accountSwitchCoordinatorProvider)
+          .commitLogin(candidate: candidateB(), onReconnect: null),
+      isTrue,
+    );
+
+    expect(await repo.getLedgerById('ledger-a'), isNull);
+    expect(await db.select(db.syncChanges).get(), isEmpty);
+    expect(await db.select(db.syncConflicts).get(), isEmpty);
+    expect(await db.select(db.syncPullErrors).get(), isEmpty);
+    expect(await db.select(db.syncState).get(), isEmpty);
+    expect(cache.read(userA), isNull, reason: '旧账号云资料缓存随账号域清理');
+    expect(cache.read('user-c'), isNull, reason: '无数据库行的历史资料缓存同样清理');
+    expect(cache.read(userB)?.userId, userB, reason: '新账号资料缓存正常写入');
+    expect(await downloads.pending(userA), isEmpty);
+    expect(container.read(authSessionProvider)?.userId, userB);
+  });
+
+  test('跨账号登录丢弃旧账号未同步的健身修改，其他账号数据保留', () async {
     await seedAccountA(withPending: false);
-    final fitnessRepo = (await createFitnessTestRepository(
+    final fitnessRepo = await createFitnessTestRepository(
       db,
       accountIdGetter: () => userA,
       changeRecorder: ChangeRecorderImpl(db, accountIdGetter: () => userA),
-    ));
-    final workout = await runningWorkoutFixture(fitnessRepo, name: '尚未确认的训练');
+    );
+    await runningWorkoutFixture(fitnessRepo, name: '尚未确认的训练');
     await fitnessRepo.savePreferences(
       const fitness.FitnessPreferences(defaultRestSeconds: 75),
     );
-    final other = (await createFitnessTestRepository(
+    final other = await createFitnessTestRepository(
       db,
       accountIdGetter: () => userB,
       changeRecorder: ChangeRecorderImpl(db, accountIdGetter: () => userB),
-    ));
+    );
     final otherTemplate = await other.saveTemplate(
       fitness.FitnessTemplate(
         exercises: const [
@@ -728,102 +623,32 @@ void main() {
         name: '隔离模板',
       ),
     );
-    final coordinator = container.read(accountSwitchCoordinatorProvider);
-    await expectLater(
-      coordinator.logout(),
-      throwsA(isA<PendingChangesBlockedException>()),
-    );
-    expect(await rawStore.read(), contains('refresh-a'));
     when(
       () => auth.revokeServerSession(
         any(),
         persistRotatedCredential: any(named: 'persistRotatedCredential'),
       ),
     ).thenAnswer((_) async => SessionRevocationResult.revoked);
-    await db.customStatement(
-      "CREATE TRIGGER fail_fitness_fork BEFORE INSERT ON fitness_entities WHEN NEW.storage_mode = 'local' BEGIN SELECT RAISE(ABORT, 'fail'); END",
-    );
-    await expectLater(
-      coordinator.logout(policy: AccountSwitchPolicy.safetyFork),
-      throwsA(anything),
-    );
-    expect(await rawStore.read(), contains('refresh-a'));
+
     expect(
-      (await db.select(db.fitnessEntities).get()).where(
-        (e) => e.scopeAccountId == null,
-      ),
-      isEmpty,
+      await container
+          .read(accountSwitchCoordinatorProvider)
+          .commitLogin(candidate: candidateB(), onReconnect: null),
+      isTrue,
     );
-    expect(
-      (await db.select(db.syncChanges).get()).where(
-        (c) => c.entityId == workout.id,
-      ),
-      isNotEmpty,
-    );
-    await db.customStatement('DROP TRIGGER fail_fitness_fork');
-    await coordinator.logout(policy: AccountSwitchPolicy.safetyFork);
+
     final rows = await db.select(db.fitnessEntities).get();
     expect(rows.where((e) => e.scopeAccountId == userA), isEmpty);
     expect(
       rows.singleWhere((e) => e.id == otherTemplate.id).scopeAccountId,
       userB,
     );
-    final restored = rows.singleWhere((e) => e.entityType == 'fitness_workout');
-    expect(restored.scopeAccountId, isNull);
-    expect(jsonDecode(restored.payload)['status'], 'in_progress');
-    expect(jsonDecode(restored.payload)['name'], '尚未确认的训练');
     expect(
-      jsonDecode(
-        rows.singleWhere((e) => e.entityType == 'fitness_preferences').payload,
-      )['default_rest_seconds'],
-      75,
-    );
-    expect(
-      (await db.select(db.syncChanges).get()).where(
-        (c) => c.accountId == userA,
-      ),
+      await (db.select(
+        db.syncChanges,
+      )..where((c) => c.accountId.equals(userA))).get(),
       isEmpty,
     );
-  });
-
-  test('没有outbox但尚未选择的健身恢复分支也阻断退出', () async {
-    await seedAccountA(withPending: false);
-    final fitnessRepo = (await createFitnessTestRepository(
-      db,
-      accountIdGetter: () => userA,
-      changeRecorder: ChangeRecorderImpl(db, accountIdGetter: () => userA),
-    ));
-    final workout = await runningWorkoutFixture(fitnessRepo, name: '当前版本');
-    await db.delete(db.syncChanges).go();
-    final row = await db.select(db.fitnessEntities).getSingle();
-    await db
-        .into(db.syncConflicts)
-        .insert(
-          SyncConflictsCompanion.insert(
-            id: const Uuid().v4(),
-            accountId: d.Value(userA),
-            entityType: row.entityType,
-            entityId: workout.id,
-            localPayload: row.payload,
-            remotePayload: jsonEncode({
-              'fitness_recovery': true,
-              'id': workout.id,
-              'payload': jsonDecode(row.payload),
-              'deleted_at': null,
-              'source': {'kind': 'pending', 'operation_id': 'test'},
-            }),
-            baseRevision: 0,
-            remoteRevision: 0,
-            localMutationId: 'fitness-recovery:test',
-            status: const d.Value('RESOLVED_REMOTE'),
-          ),
-        );
-    await expectLater(
-      container.read(accountSwitchCoordinatorProvider).logout(),
-      throwsA(isA<PendingChangesBlockedException>()),
-    );
-    expect(await rawStore.read(), contains('refresh-a'));
-    expect((await db.select(db.syncConflicts).getSingle()).resolvedAt, isNull);
   });
 
   for (final switchAccount in [false, true]) {
@@ -1152,7 +977,7 @@ void main() {
     expect(realtimeAccounts, ['user-c'], reason: '连续账号过渡只恢复最后生效的身份');
   });
 
-  test('零财务云本时日子 OPEN 冲突仍阻止账号切换', () async {
+  test('零财务云本时日子 OPEN 冲突随跨账号登录丢弃', () async {
     await seedAccountA(withPending: false);
     await (db.delete(
       db.ledgers,
@@ -1183,26 +1008,33 @@ void main() {
             localMutationId: 'day-mutation',
           ),
         );
+    when(
+      () => auth.revokeServerSession(
+        any(),
+        persistRotatedCredential: any(named: 'persistRotatedCredential'),
+      ),
+    ).thenAnswer((_) async => SessionRevocationResult.revoked);
     final accepted = await container
         .read(accountSwitchCoordinatorProvider)
         .commitLogin(candidate: candidateB(), onReconnect: null);
-    expect(accepted, isFalse);
+    expect(accepted, isTrue);
     expect(
       (await container.read(secureAccountStoreProvider).load())!.userId,
-      userA,
+      userB,
     );
+    expect(await db.select(db.dayBooks).get(), isEmpty);
+    expect(await db.select(db.syncConflicts).get(), isEmpty);
   });
 
-  test('备忘录退出保护原始卡片与时间，本机本不变，旧账号队列清理', () async {
+  test('主动退出丢弃云备忘录与队列，本机本保留', () async {
     await seedAccountA(withPending: false);
     final memoRepo = container.read(memoRepositoryProvider);
     const cloud = '11111111-1111-4111-8111-111111111111';
     const local = '22222222-2222-4222-8222-222222222222';
-    final time = DateTime.utc(2026, 9, 8, 12, 34, 56, 789);
     await memoRepo.createBook(
       id: cloud,
-      name: '待保护',
-      type: 'credentials',
+      name: '云端本',
+      type: 'normal',
       storageMode: 'cloud',
     );
     await memoRepo.createBook(id: local, name: '本机', type: 'normal');
@@ -1210,17 +1042,17 @@ void main() {
       memos.MemoEntry(
         id: '33333333-3333-4333-8333-333333333333',
         memoBookId: cloud,
-        bookType: 'credentials',
-        title: '账户',
-        bodyJson: encodeMemoFields(const [
-          MemoField(label: '账号', value: '  a\u0000 '),
-          MemoField(label: '密码', value: ' \u0000😀\n '),
-        ]),
-        createdAt: time,
-        updatedAt: time,
+        bookType: 'normal',
+        title: '待推送',
+        bodyJson: jsonEncode({
+          'ops': [
+            {'insert': '待推送正文\n'},
+          ],
+        }),
+        createdAt: DateTime.utc(2026, 9, 8),
+        updatedAt: DateTime.utc(2026, 9, 8),
       ),
       await memoRepo.target(cloud),
-      preserveTimes: true,
     );
     when(
       () => auth.revokeServerSession(
@@ -1228,46 +1060,14 @@ void main() {
         persistRotatedCredential: any(named: 'persistRotatedCredential'),
       ),
     ).thenAnswer((_) async => SessionRevocationResult.revoked);
-    await container
-        .read(accountSwitchCoordinatorProvider)
-        .logout(policy: AccountSwitchPolicy.safetyFork);
+    await container.read(accountSwitchCoordinatorProvider).logout();
     final books = await db.select(db.memoBooks).get();
-    expect(books, hasLength(2));
-    expect(books.any((b) => b.id == local), isTrue);
-    final copy = books.singleWhere((b) => b.sourceMemoBookId == cloud);
-    expect(copy.id, isNot(cloud));
-    expect(copy.storageMode, 'local');
-    expect(copy.scopeAccountId, isNull);
-    final card = await db.select(db.memoEntries).getSingle();
-    expect(card.memoBookId, copy.id);
-    expect(card.orderKey, 0);
-    final fields = memoFieldsOf(jsonDecode(card.body!));
-    expect(fields.map((field) => field.label).toList(), ['账号', '密码']);
-    expect(fields[0].value, '  a\u0000 ');
-    expect(fields[1].value, ' \u0000😀\n ');
-    expect(card.createdAt, time);
-    expect(card.updatedAt, time);
+    expect(books.map((b) => b.id), [local]);
+    expect(await db.select(db.memoEntries).get(), isEmpty);
     expect(await db.select(db.syncChanges).get(), isEmpty);
   });
 
-  test('备忘录离开守卫未完成时不切账号，拒绝后保留凭证', () async {
-    await seedAccountA(withPending: false);
-    final decision = Completer<bool>();
-    container.read(memoEditorLeaveGuardsProvider).add(() => decision.future);
-    final switching = container
-        .read(accountSwitchCoordinatorProvider)
-        .commitLogin(candidate: candidateB(), onReconnect: null);
-    await Future<void>.delayed(Duration.zero);
-    expect(container.read(authSessionProvider)?.userId, userA);
-    decision.complete(false);
-    expect(await switching, isFalse);
-    expect(
-      (await container.read(secureAccountStoreProvider).load())!.userId,
-      userA,
-    );
-  });
-
-  test('日子未确认内容先整本保护再清旧账号，原本机本保留', () async {
+  test('主动退出丢弃云日子本，本机日子本保留', () async {
     await seedAccountA(withPending: false);
     await (db.delete(
       db.ledgers,
@@ -1277,53 +1077,46 @@ void main() {
     const local = '22222222-2222-4222-8222-222222222222';
     await dayRepo.createBook(
       id: cloud,
-      name: '待保护',
+      name: '云端日子',
       storageMode: 'cloud',
       accountId: userA,
     );
-    await dayRepo.createBook(id: local, name: '本机');
+    await dayRepo.createBook(id: local, name: '本机日子');
     when(
       () => auth.revokeServerSession(
         any(),
         persistRotatedCredential: any(named: 'persistRotatedCredential'),
       ),
     ).thenAnswer((_) async => SessionRevocationResult.revoked);
-    await container
-        .read(accountSwitchCoordinatorProvider)
-        .logout(policy: AccountSwitchPolicy.safetyFork);
+    await container.read(accountSwitchCoordinatorProvider).logout();
     final books = await db.select(db.dayBooks).get();
-    expect(books, hasLength(2));
-    expect(
-      books.every((b) => b.storageMode == 'local' && b.scopeAccountId == null),
-      isTrue,
-    );
-    expect(books.any((b) => b.id == local), isTrue);
-    expect(
-      books.singleWhere((b) => b.sourceDayBookId == cloud).id,
-      isNot(cloud),
-    );
+    expect(books.map((b) => b.id), [local]);
+    expect(books.single.storageMode, 'local');
     expect(await db.select(db.syncChanges).get(), isEmpty);
   });
 
   group('A→B 两阶段提交', () {
-    test('A 有 pending 时默认阻断：B 不提交、A 凭证与数据域不变', () async {
+    test('A 有 pending 时跨账号登录丢弃旧域并提交 B', () async {
       await seedAccountA();
+      when(
+        () => auth.revokeServerSession(
+          any(),
+          persistRotatedCredential: any(named: 'persistRotatedCredential'),
+        ),
+      ).thenAnswer((_) async => SessionRevocationResult.revoked);
       final ok = await container
           .read(accountSwitchCoordinatorProvider)
           .commitLogin(candidate: candidateB(), onReconnect: null);
-      expect(ok, isFalse, reason: '预检阻断 → 登录不成立');
-      expect(await rawStore.read(), contains('refresh-a'), reason: 'A 凭证保持不变');
-      expect(await rawPending.read(), isNull, reason: 'B 候选凭证已撤销清除');
-      expect(
-        container.read(accountStateProvider).status,
-        AccountStatus.authenticated,
-      );
-      expect(container.read(accountStateProvider).profile?.userId, userA);
+      expect(ok, isTrue, reason: '未推送修改不再阻断登录');
+      expect(await rawStore.read(), contains('refresh-b'));
+      expect(await rawPending.read(), isNull);
+      expect(container.read(accountStateProvider).profile?.userId, userB);
       expect(
         await repo.getLedgerById('ledger-a'),
-        isNotNull,
-        reason: 'A 云数据域保留',
+        isNull,
+        reason: 'A 云数据域与未推送队列一并丢弃',
       );
+      expect(await db.select(db.syncChanges).get(), isEmpty);
     });
 
     test('A 无 pending 时直接切换：purge A 域 → 原子提交 B', () async {
@@ -1351,29 +1144,6 @@ void main() {
           persistRotatedCredential: any(named: 'persistRotatedCredential'),
         ),
       ).called(1);
-    });
-
-    test('A 有 pending 时 safetyFork：批量保护 A 云账本后再切换', () async {
-      await seedAccountA();
-      final ok = await container
-          .read(accountSwitchCoordinatorProvider)
-          .commitLogin(
-            candidate: candidateB(),
-            onReconnect: null,
-            policy: AccountSwitchPolicy.safetyFork,
-          );
-      expect(ok, isTrue);
-      expect(await rawStore.read(), contains('refresh-b'));
-      // Safety Fork：A 的云端账本已有本地保护副本（LOCAL、origin 溯源）
-      final localLedgers =
-          await (db.select(db.ledgers)..where(
-                (l) =>
-                    l.storageMode.equals('local') &
-                    l.originLedgerId.isNotNull(),
-              ))
-              .get();
-      expect(localLedgers, hasLength(1), reason: 'A 的 pending 账本必须生成保护副本');
-      expect(localLedgers.single.originType, 'DR_PROTECT');
     });
 
     test('A→B 切换只清理 A 的云账本，B 的缓存保留', () async {
@@ -1746,6 +1516,21 @@ void main() {
       ).called(1);
     });
 
+    test('正常登出：未推送修改随账号域丢弃', () async {
+      await seedAccountA();
+      when(
+        () => auth.revokeServerSession(
+          any(),
+          persistRotatedCredential: any(named: 'persistRotatedCredential'),
+        ),
+      ).thenAnswer((_) async => SessionRevocationResult.revoked);
+      await container.read(accountSwitchCoordinatorProvider).logout();
+      expect(await rawStore.read(), isNull);
+      expect(await repo.getLedgerById('ledger-a'), isNull);
+      expect(await db.select(db.syncChanges).get(), isEmpty);
+      expect(container.read(accountStateProvider).status, AccountStatus.local);
+    });
+
     test('正常登出：云账本删除后同步冲突与拉取错误也必须清理', () async {
       await seedAccountA(withPending: false);
       final now = DateTime.now().toUtc();
@@ -1807,47 +1592,6 @@ void main() {
       final marker = await rawMarker.read();
       expect(marker, isNotNull, reason: '撤销失败保留 marker（pending revocation）');
       expect(marker, contains('refresh-a'));
-    });
-
-    test('pending 预检阻断登出：A 凭证与数据域保留', () async {
-      await seedAccountA();
-      await expectLater(
-        container.read(accountSwitchCoordinatorProvider).logout(),
-        throwsA(isA<PendingChangesBlockedException>()),
-      );
-      expect(await rawStore.read(), contains('refresh-a'));
-      expect(await repo.getLedgerById('ledger-a'), isNotNull);
-      expect(
-        container.read(accountStateProvider).status,
-        AccountStatus.authenticated,
-      );
-    });
-
-    test('safetyFork 登出：本地副本保护后账号域清理完成', () async {
-      await seedAccountA();
-      when(
-        () => auth.revokeServerSession(
-          any(),
-          persistRotatedCredential: any(named: 'persistRotatedCredential'),
-        ),
-      ).thenAnswer((_) async => SessionRevocationResult.revoked);
-      await container
-          .read(accountSwitchCoordinatorProvider)
-          .logout(policy: AccountSwitchPolicy.safetyFork);
-      expect(await rawStore.read(), isNull);
-      final localLedgers =
-          await (db.select(db.ledgers)..where(
-                (l) =>
-                    l.storageMode.equals('local') &
-                    l.originLedgerId.isNotNull(),
-              ))
-              .get();
-      expect(localLedgers, hasLength(1));
-      expect(
-        await repo.getLedgerById('ledger-a'),
-        isNull,
-        reason: '云端副本已清理，保护副本保留',
-      );
     });
 
     test('登出只清理 A 的云账本，B 的账本及交易保留', () async {
@@ -2019,176 +1763,4 @@ void main() {
       expect(tx.categoryId, 'acct-child', reason: '交易分类引用在登出后仍有效');
     });
   });
-  for (final phase in ['unsubmitted', 'frozen', 'unknown-resolution']) {
-    test('默认分类 A→B→A 保留 $phase 原意图且B不见A候选', () async {
-      await seedAccountA(withPending: false);
-      when(
-        () => auth.revokeServerSession(
-          any(),
-          persistRotatedCredential: any(named: 'persistRotatedCredential'),
-        ),
-      ).thenAnswer((_) async => SessionRevocationResult.revoked);
-      const category = '10000000-0000-4000-8000-000000000001';
-      final token = 'a' * 64;
-      final original = jsonEncode({
-        'name': 'A未确认饮食',
-        'kind': 'expense',
-        'level': '1',
-        'sort_order': 9,
-        'icon': null,
-        'parent_id': null,
-        'updated_at': '2026-01-01T00:00:00.123Z',
-        'base_token': token,
-      });
-      final frozen = phase == 'unsubmitted'
-          ? null
-          : jsonEncode({
-              'payload': jsonDecode(original),
-              'mutation_id': 'A-intent',
-            });
-      final resolution = phase == 'unknown-resolution'
-          ? jsonEncode({
-              'mutation_id': 'A-resolve',
-              'expected_cloud_token': token,
-              'choice': 'cloud',
-            })
-          : null;
-      await db
-          .into(db.categories)
-          .insert(
-            CategoriesCompanion.insert(
-              id: category,
-              name: 'A未确认饮食',
-              kind: 'expense',
-              level: 1,
-              updatedAt: DateTime.utc(2026),
-              scopeAccountId: const d.Value(userA),
-              serverVersionToken: d.Value(token),
-            ),
-          );
-      await db
-          .into(db.syncChanges)
-          .insert(
-            SyncChangesCompanion.insert(
-              entityType: 'category',
-              entityId: category,
-              action: 'upsert',
-              payload: original,
-              updatedAt: DateTime.utc(2026),
-              mutationId: 'A-intent',
-              accountId: const d.Value(userA),
-              frozenRequest: d.Value(frozen),
-            ),
-          );
-      if (phase == 'unknown-resolution') {
-        await db
-            .into(db.syncConflicts)
-            .insert(
-              SyncConflictsCompanion.insert(
-                id: 'A-candidate',
-                entityType: 'category',
-                entityId: category,
-                localPayload: original,
-                remotePayload: '{}',
-                baseRevision: 0,
-                remoteRevision: 1,
-                localMutationId: 'A-intent',
-                accountId: const d.Value(userA),
-                resolutionRequest: d.Value(resolution),
-              ),
-            );
-      }
-      final coordinator = container.read(accountSwitchCoordinatorProvider);
-      expect(
-        await coordinator.commitLogin(
-          candidate: candidateB(),
-          onReconnect: null,
-          policy: AccountSwitchPolicy.safetyFork,
-        ),
-        isTrue,
-      );
-      expect(
-        await repo.categoryStore.getAllCategories(),
-        isEmpty,
-        reason: 'B管理目录不能读取A待确认分类',
-      );
-      expect(
-        (await (db.select(
-          db.categories,
-        )..where((c) => c.scopeAccountId.equals(userA))).getSingle()).name,
-        'A未确认饮食',
-        reason: 'A原分类身份保留在A目录，不能为了换号丢弃待确认内容',
-      );
-      expect(
-        (await readSyncIssues(
-          db,
-          account: userB,
-        )).where((i) => i.target.type == 'category'),
-        isEmpty,
-      );
-      await db
-          .into(db.categories)
-          .insert(
-            CategoriesCompanion.insert(
-              id: category,
-              name: 'B的饮食',
-              kind: 'expense',
-              level: 1,
-              updatedAt: DateTime.utc(2026),
-              scopeAccountId: const d.Value(userB),
-              serverVersionToken: d.Value('b' * 64),
-            ),
-          );
-      final candidateA = CandidateSession(
-        session: const AuthSession(
-          accessToken: 'new-a',
-          userId: userA,
-          deviceId: 'device-a',
-        ),
-        refreshToken: 'new-a',
-        profile: const CloudProfile(
-          userId: userA,
-          sesameNumber: '111111111',
-          displayName: 'A',
-        ),
-      );
-      expect(
-        await coordinator.commitLogin(
-          candidate: candidateA,
-          onReconnect: null,
-          policy: AccountSwitchPolicy.safetyFork,
-        ),
-        isTrue,
-      );
-      final row = await (db.select(
-        db.syncChanges,
-      )..where((c) => c.mutationId.equals('A-intent'))).getSingle();
-      expect(row.payload, original);
-      expect(row.frozenRequest, frozen);
-      expect(row.accountId, userA);
-      expect(
-        (await repo.categoryStore.getAllCategories()).single.name,
-        'A未确认饮食',
-      );
-      expect(
-        await (db.select(
-          db.categories,
-        )..where((c) => c.scopeAccountId.equals(userB))).get(),
-        isEmpty,
-        reason: '重新登录A只提供A自己的原分类，B已确认缓存独立清理',
-      );
-      if (resolution != null) {
-        final candidate = await db.select(db.syncConflicts).getSingle();
-        expect(candidate.resolutionRequest, resolution);
-        expect(candidate.localPayload, original);
-        expect(
-          (await readSyncIssues(
-            db,
-            account: userA,
-          )).where((i) => i.id == 'A-candidate'),
-          hasLength(1),
-        );
-      }
-    });
-  }
 }

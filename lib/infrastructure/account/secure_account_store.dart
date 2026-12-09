@@ -81,12 +81,13 @@ class LogoutMarker {
 
 /// ActiveCredential 存取门面：统一 load/save/clear 语义。
 ///
-/// 三个存储槽位（当前凭证 / 候选凭证 / 登出标记）必须同源同生命周期：
+/// 四个存储槽位（当前凭证 / 候选凭证 / 登出标记 / 失效事实）必须同源同生命周期：
 /// 崩溃恢复按槽位状态推断两阶段提交进行到哪一步。
 class SecureAccountStore {
   final SecureStore store;
   final SecureStore pendingStore;
   final SecureStore logoutMarkerStore;
+  final SecureStore invalidCredentialStore;
   Future<void>? _activeWrite;
   Future<void>? _markerWrite;
 
@@ -94,12 +95,16 @@ class SecureAccountStore {
     this.store, {
     SecureStore? pendingStore,
     SecureStore? logoutMarkerStore,
+    SecureStore? invalidCredentialStore,
   }) : pendingStore =
            pendingStore ??
            const KeyedSecureFlutterStore('sesame_notes_pending_credential'),
        logoutMarkerStore =
            logoutMarkerStore ??
-           const KeyedSecureFlutterStore('sesame_notes_logout_in_progress');
+           const KeyedSecureFlutterStore('sesame_notes_logout_in_progress'),
+       invalidCredentialStore =
+           invalidCredentialStore ??
+           const KeyedSecureFlutterStore('sesame_notes_invalid_credential');
 
   /// 读取当前凭证束；未保存或损坏返回 null，必需初始化可要求读取错误直接失败。
   Future<ActiveCredential?> load({bool requireReadable = false}) async {
@@ -151,6 +156,54 @@ class SecureAccountStore {
         });
     _activeWrite = settled;
     return next;
+  }
+
+  /// 记录服务端已判定不可用的凭证：清除残留材料失败时，启动恢复据此拒绝恢复登录态。
+  ///
+  /// 写失败必须让调用方知晓：这是磁盘残留凭证不被误认为有效登录态的最后依据。
+  Future<void> markCredentialInvalid(ActiveCredential credential) async {
+    try {
+      await invalidCredentialStore.write(credential.encode());
+    } catch (error, stackTrace) {
+      logger.error(
+        'AccountStore',
+        '认证失效事实保存失败',
+        safeErrorSummary(error),
+        stackTrace,
+      );
+      rethrow;
+    }
+  }
+
+  /// 读取失效事实；无法读取时按不存在处理，不阻断启动流程。
+  Future<ActiveCredential?> loadInvalidCredential() async {
+    try {
+      final raw = await invalidCredentialStore.read();
+      if (raw == null || raw.isEmpty) return null;
+      return ActiveCredential.decode(raw);
+    } catch (error, stackTrace) {
+      logger.error(
+        'AccountStore',
+        '读取认证失效事实失败，本次按不存在处理',
+        safeErrorSummary(error),
+        stackTrace,
+      );
+      return null;
+    }
+  }
+
+  /// 清除失效事实；残留材料已不存在时由启动恢复或本次清理调用。
+  Future<void> clearInvalidCredential() async {
+    try {
+      await invalidCredentialStore.delete();
+    } catch (error, stackTrace) {
+      logger.error(
+        'AccountStore',
+        '清除认证失效事实失败，下次启动继续处理',
+        safeErrorSummary(error),
+        stackTrace,
+      );
+    }
   }
 
   /// 两阶段提交的候选凭证（B 认证成功后、ActiveCredential 提交前落盘）。

@@ -2645,26 +2645,14 @@ class AppLocalizationsZh extends AppLocalizations {
   String get profileLogout => '退出登录';
 
   @override
-  String get profileLogoutHint => '退出账号会保留这台设备上的所有本地本。云端本仍保存在账号中，重新登录后可同步恢复。';
+  String get profileLogoutHint =>
+      '退出账号会保留这台设备上的所有本地本。云端本仍保存在账号中，重新登录后可同步恢复；本机未同步的云端修改和未保存的编辑内容将丢失。';
 
   @override
   String get profileLogoutConfirmTitle => '退出登录';
 
   @override
   String get profileLogoutConfirmMessage => '确定要退出当前账号吗？';
-
-  @override
-  String get profileLogoutPendingTitle => '有尚未同步的修改';
-
-  @override
-  String get profileLogoutPendingMessage =>
-      '这些云端本还有未同步的修改。选择「保留本地副本」会先将受影响的本子复制到本地。分类的未确认修改会按账号保留，重新登录后可继续处理。';
-
-  @override
-  String get profileLogoutSyncFirst => '先同步';
-
-  @override
-  String get profileLogoutKeepLocalCopy => '保留本地副本并退出';
 
   @override
   String get profileBasicInfo => '基本资料';
@@ -3214,6 +3202,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get memoUnavailable => '本子或账号已变化，请返回重新打开；未保存输入仍按原账号保留';
+
+  @override
+  String get memoAccountExited => '账号已退出，无法继续编辑当前备忘录，操作已暂停';
 
   @override
   String get memoDownloadRequired => '内容尚未完整下载，请联网补全';
@@ -8339,26 +8330,14 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get profileLogout => '登出';
 
   @override
-  String get profileLogoutHint => '登出帳號會保留這台裝置上的所有本機本子。雲端本子仍儲存在帳號中，重新登入後可同步復原。';
+  String get profileLogoutHint =>
+      '登出帳號會保留這台裝置上的所有本機本子。雲端本子仍儲存在帳號中，重新登入後可同步復原；本機未同步的雲端修改與未儲存的編輯內容將遺失。';
 
   @override
   String get profileLogoutConfirmTitle => '登出';
 
   @override
   String get profileLogoutConfirmMessage => '確定要登出目前帳號嗎？';
-
-  @override
-  String get profileLogoutPendingTitle => '有尚未同步的修改';
-
-  @override
-  String get profileLogoutPendingMessage =>
-      '這些雲端本還有未同步的修改。選擇「保留本地副本」會先將受影響的本子複製到本地。分類的未確認修改會按帳號保留，重新登入後可繼續處理。';
-
-  @override
-  String get profileLogoutSyncFirst => '先同步';
-
-  @override
-  String get profileLogoutKeepLocalCopy => '保留本地副本並登出';
 
   @override
   String get profileBasicInfo => '基本資料';
@@ -8908,6 +8887,9 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get memoUnavailable => '本子或帳號已變更，請返回重新開啟；未儲存輸入仍按原帳號保留';
+
+  @override
+  String get memoAccountExited => '帳號已登出，無法繼續編輯目前備忘錄，操作已暫停';
 
   @override
   String get memoDownloadRequired => '內容尚未完整下載，請連線補全';

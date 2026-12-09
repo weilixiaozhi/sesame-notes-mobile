@@ -2718,7 +2718,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get profileLogoutHint =>
-      'Signing out keeps all local books on this device. Cloud books remain in your account and can be synced after you sign in again.';
+      'Signing out keeps all local books on this device. Cloud books remain in your account and can be synced after you sign in again; unsynced cloud edits and unsaved changes on this device will be lost.';
 
   @override
   String get profileLogoutConfirmTitle => 'Sign out';
@@ -2726,19 +2726,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get profileLogoutConfirmMessage =>
       'Are you sure you want to sign out?';
-
-  @override
-  String get profileLogoutPendingTitle => 'Unsynced changes';
-
-  @override
-  String get profileLogoutPendingMessage =>
-      'These cloud books contain unsynced changes. “Keep local copies” copies the affected books to this device first. Unconfirmed category changes stay with this account so you can continue after signing in again.';
-
-  @override
-  String get profileLogoutSyncFirst => 'Sync first';
-
-  @override
-  String get profileLogoutKeepLocalCopy => 'Keep local copy and sign out';
 
   @override
   String get profileBasicInfo => 'Basic info';
@@ -3297,6 +3284,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get memoUnavailable =>
       'The book or account changed. Reopen it to continue; unsaved input is kept for the original account.';
+
+  @override
+  String get memoAccountExited =>
+      'The account has signed out. You cannot continue editing this memo; editing has been paused.';
 
   @override
   String get memoDownloadRequired => 'Connect to finish downloading this book';
