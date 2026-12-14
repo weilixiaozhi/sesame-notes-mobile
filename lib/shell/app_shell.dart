@@ -73,6 +73,16 @@ ShellBackAction resolveShellBackAction({
       : ShellBackAction.toDomainHomeTab;
 }
 
+/// 页面内容共用的 MediaQuery：移除外壳页头已覆盖的顶部安全区，
+/// 并沿用外壳 Scaffold 已扣除的键盘底部 inset，页面内层 Scaffold 不再二次避让。
+@visibleForTesting
+MediaQueryData appShellContentMediaQuery(
+  MediaQueryData media, {
+  required bool removeTop,
+}) => media
+    .removePadding(removeTop: removeTop)
+    .removeViewInsets(removeBottom: true);
+
 /// 四个业务入口常驻底栏，页头承接当前本、域内导航和全局页面。
 class SesameNotesApp extends ConsumerStatefulWidget {
   /// 创建保留业务页面状态的应用导航壳。
@@ -526,9 +536,13 @@ class _SesameNotesAppState extends ConsumerState<SesameNotesApp>
                 ),
               ),
             Expanded(
-              child: MediaQuery.removePadding(
-                context: context,
-                removeTop: idx != 2,
+              child: MediaQuery(
+                // 外层 Scaffold 已为键盘让出底部空间；这里必须使用同一份
+                // viewInsets，否则页面内层 Scaffold 会再次按键盘高度压缩内容区。
+                data: appShellContentMediaQuery(
+                  MediaQuery.of(context),
+                  removeTop: idx != 2,
+                ),
                 child: GestureDetector(
                   key: const ValueKey('domain-content'),
                   onHorizontalDragStart: shared
