@@ -1,7 +1,7 @@
 name: sesame_notes
 description: "Sesame Notes - 芝麻记"
 publish_to: 'none'
-version: 1.5.2+52
+version: 1.5.3+53
 
 environment:
   sdk: ^3.12.0
